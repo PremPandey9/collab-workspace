@@ -1,0 +1,17 @@
+{
+  "name": "collab-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Shared workspace engine: centralized store, command history, grid, workers, persistence and sync.",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
