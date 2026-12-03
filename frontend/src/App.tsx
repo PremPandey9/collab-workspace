@@ -1,5 +1,7 @@
-
-import { useState } from "react";
+import FilterBuilder from "./components/FilterBuilder";
+import TaskGrid from "./components/TaskGrid";
+import CommandPalette from "./components/CommandPalette";
+import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
   Table2,
@@ -13,7 +15,14 @@ import {
 import KanbanBoard from "./components/KanbanBoard";
 import "./App.css";
 
-import type { Task, TaskStatus } from "../../src/types/workspace";
+import type {
+  Task,
+  TaskStatus,
+  ViewMode,
+  FilterAST,
+} from "../../src/types/workspace";
+
+import { filterTasks } from "./utils/filterTasks";
 
 const initialTasks: Task[] = [
   {
@@ -79,7 +88,27 @@ const initialTasks: Task[] = [
 ];
 
 function App() {
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  useEffect(() => {
+    function handleGlobalKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setIsCommandPaletteOpen((open) => !open);
+      }
+    }
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+
+    return () => {
+      window.removeEventListener("keydown", handleGlobalKeyDown);
+    };
+  }, []);
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  const [viewMode, setViewMode] = useState<ViewMode>("kanban");
+
+  const [activeFilter, setActiveFilter] = useState<FilterAST | null>(null);
+
+  const filteredTasks = filterTasks(tasks, activeFilter);
 
   function handleMoveTask(taskId: string, newStatus: TaskStatus) {
     setTasks((currentTasks) =>
@@ -94,6 +123,32 @@ function App() {
       )
     );
   }
+
+  function handleCreateTask() {
+    const title = window.prompt("Enter the new task title:");
+
+    if (!title || !title.trim()) return;
+
+    const now = new Date().toISOString();
+
+    const newTask: Task = {
+      id: crypto.randomUUID(),
+      title: title.trim(),
+      description: "",
+      status: "todo",
+      priority: "medium",
+      assigneeId: null,
+      dueDate: null,
+      tags: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    setTasks((currentTasks) => [...currentTasks, newTask]);
+    }
+
+    function handleSetView(view: ViewMode) {
+      setViewMode(view);
+    }
 
   return (
     <div className="workspace">
@@ -161,7 +216,13 @@ function App() {
           </div>
         </header>
 
-        <section className="board-section" id="board">
+
+        <section
+          className="board-section"
+          id="board"
+          data-view={viewMode}
+        >
+        
           <div className="board-heading">
             <div>
               <p className="eyebrow">PROJECT MANAGEMENT</p>
@@ -188,14 +249,27 @@ function App() {
               Search tasks
             </button>
           </div>
+          <FilterBuilder onApply={setActiveFilter} />
 
-          <KanbanBoard
-            tasks={tasks}
-            onMoveTask={handleMoveTask}
-          />
+          {viewMode === "kanban" ? (
+            <KanbanBoard
+              tasks={filteredTasks}
+              onMoveTask={handleMoveTask}
+            />
+          ) : (
+            <TaskGrid tasks={filteredTasks} />
+          )}
         </section>
-      </main>
-    </div>
+        </main>
+
+          {isCommandPaletteOpen && (
+          <CommandPalette
+            onClose={() => setIsCommandPaletteOpen(false)}
+            onCreateTask={handleCreateTask}
+            onSetView={handleSetView}
+          />
+        )}
+      </div>
   );
 }
 

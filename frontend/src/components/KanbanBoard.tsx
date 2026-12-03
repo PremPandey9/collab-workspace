@@ -1,4 +1,4 @@
-
+import VirtualizedTaskList from "./VirtualizedTaskList";
 import { useState } from "react";
 import type { PointerEvent, KeyboardEvent } from "react";
 import {
@@ -144,8 +144,11 @@ function KanbanBoard({ tasks, onMoveTask }: KanbanBoardProps) {
               </button>
             </div>
 
-            <div className="task-list">
-              {columnTasks.map((task) => (
+            <VirtualizedTaskList
+              tasks={columnTasks}
+              renderTask={(task) => (
+            
+              
                 <article
                   className={`task-card ${
                     draggedTaskId === task.id ? "dragging" : ""
@@ -206,8 +209,8 @@ function KanbanBoard({ tasks, onMoveTask }: KanbanBoardProps) {
                     <div className="task-assignee">P</div>
                   </div>
                 </article>
-              ))}
-            </div>
+              )}
+            />
 
             <button className="add-task-button" type="button">
               <Plus size={16} />
