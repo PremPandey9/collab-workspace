@@ -1040,3 +1040,68 @@ button {
     margin-left: 0;
   }
 }
+.saved-views-section {
+  margin: 24px 0;
+  padding: 20px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+}
+
+.saved-views-section h3 {
+  margin: 0 0 16px;
+  color: #1f2937;
+  font-size: 16px;
+}
+
+.saved-views-section p {
+  color: #6b7280;
+  font-size: 14px;
+}
+
+.saved-views-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.saved-view-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f9fafb;
+}
+
+.saved-view-item div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 120px;
+}
+
+.saved-view-item strong {
+  color: #1f2937;
+  font-size: 14px;
+}
+
+.saved-view-item small {
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.saved-view-item button {
+  padding: 7px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #374151;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.saved-view-item button:hover {
+  background: #f3f4f6;
+}

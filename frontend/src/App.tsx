@@ -1,7 +1,7 @@
 import FilterBuilder from "./components/FilterBuilder";
 import TaskGrid from "./components/TaskGrid";
 import CommandPalette from "./components/CommandPalette";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard,
   Table2,
@@ -24,7 +24,41 @@ import type {
 
 import { filterTasks } from "./utils/filterTasks";
 
-const initialTasks: Task[] = [
+function isFilterAST(value: unknown): value is FilterAST {
+  if (!value || typeof value !== "object") return false;
+
+  const node = value as Record<string, unknown>;
+
+  if (node.type === "condition") {
+    return (
+      ["title", "status", "priority", "assigneeId", "dueDate"].includes(
+        String(node.field)
+      ) &&
+      ["equals", "not-equals", "contains", "less-than", "greater-than"].includes(
+        String(node.operator)
+      ) &&
+      typeof node.value === "string"
+    );
+  }
+
+  if (node.type === "group") {
+    return (
+      (node.operator === "AND" || node.operator === "OR") &&
+      Array.isArray(node.conditions) &&
+      node.conditions.every(isFilterAST)
+    );
+  }
+
+  return false;
+  }
+    interface SavedView {
+    id: string;
+    name: string;
+    viewMode: ViewMode;
+    filter: FilterAST | null;
+    createdAt: string;
+  }
+  const initialTasks: Task[] = [
   {
     id: "1",
     title: "Design workspace dashboard",
@@ -89,6 +123,7 @@ const initialTasks: Task[] = [
 
 function App() {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const skipNextUrlUpdate = useRef(false);
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -104,12 +139,137 @@ function App() {
     };
   }, []);
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
-  const [viewMode, setViewMode] = useState<ViewMode>("kanban");
+  const [savedViews, setSavedViews] = useState<SavedView[]>(() => {
+    try {
+      const storedViews = localStorage.getItem("collabspace-saved-views");
 
-  const [activeFilter, setActiveFilter] = useState<FilterAST | null>(null);
+      if (!storedViews) return [];
+
+      const parsed: unknown = JSON.parse(storedViews);
+
+      if (!Array.isArray(parsed)) return [];
+
+      return parsed.filter(
+        (item): item is SavedView =>
+          item !== null &&
+          typeof item === "object" &&
+          typeof item.id === "string" &&
+          typeof item.name === "string" &&
+          (item.viewMode === "kanban" || item.viewMode === "grid") &&
+          (item.filter === null || isFilterAST(item.filter)) &&
+          typeof item.createdAt === "string"
+      );
+    } catch {
+      return [];
+    }
+  });
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("view") === "grid" ? "grid" : "kanban";
+  });
+
+  useEffect(() => {
+    localStorage.setItem(
+      "collabspace-saved-views",
+      JSON.stringify(savedViews)
+    );
+  }, [savedViews]);
+
+  const [activeFilter, setActiveFilter] = useState<FilterAST | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const savedFilter = params.get("filter");
+
+    if (!savedFilter) return null;
+
+    try {
+      const parsed: unknown = JSON.parse(savedFilter);
+      return isFilterAST(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
+
+  function saveCurrentView(name: string) {
+    const newView: SavedView = {
+      id: crypto.randomUUID(),
+      name,
+      viewMode,
+      filter: activeFilter,
+      createdAt: new Date().toISOString(),
+    };
+
+    setSavedViews((previousViews) => [...previousViews, newView]);
+  }
+
+  function handleSaveView() {
+    const name = window.prompt("Enter a name for this saved view:");
+
+    if (!name || !name.trim()) return;
+
+    saveCurrentView(name.trim());
+  }
+
+  function handleLoadView(savedView: SavedView) {
+    setViewMode(savedView.viewMode);
+    setActiveFilter(savedView.filter);
+  }
+
+  function handleDeleteView(id: string) {
+    setSavedViews((previousViews) =>
+      previousViews.filter((view) => view.id !== id)
+    );
+  }
 
   const filteredTasks = filterTasks(tasks, activeFilter);
+  useEffect(() => {
+    if (skipNextUrlUpdate.current) {
+      skipNextUrlUpdate.current = false;
+      return;
+    }
 
+    const params = new URLSearchParams();
+
+    params.set("view", viewMode);
+
+    if (activeFilter) {
+      params.set("filter", JSON.stringify(activeFilter));
+    }
+
+    const newUrl = `${window.location.pathname}?${params.toString()}`;
+
+    window.history.pushState(null, "", newUrl);
+  }, [viewMode, activeFilter]);
+
+  useEffect(() => {
+    function handlePopState() {
+      const params = new URLSearchParams(window.location.search);
+
+      const savedView = params.get("view");
+      const savedFilter = params.get("filter");
+
+      skipNextUrlUpdate.current = true;
+
+      setViewMode(savedView === "grid" ? "grid" : "kanban");
+
+      if (!savedFilter) {
+        setActiveFilter(null);
+        return;
+      }
+
+      try {
+        const parsed: unknown = JSON.parse(savedFilter);
+        setActiveFilter(isFilterAST(parsed) ? parsed : null);
+      } catch {
+        setActiveFilter(null);
+      }
+    }
+
+    window.addEventListener("popstate", handlePopState);
+
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, []);
   function handleMoveTask(taskId: string, newStatus: TaskStatus) {
     setTasks((currentTasks) =>
       currentTasks.map((task) =>
@@ -240,17 +400,57 @@ function App() {
 
           <div className="board-toolbar">
             <div className="board-tabs">
-              <button className="tab active">Board View</button>
-              <button className="tab">Table View</button>
-            </div>
+              <button
+                className={`tab ${viewMode === "kanban" ? "active" : ""}`}
+                onClick={() => handleSetView("kanban")}
+              >
+                Board View
+              </button>
 
+              <button
+                className={`tab ${viewMode === "grid" ? "active" : ""}`}
+                onClick={() => handleSetView("grid")}
+              >
+                Table View
+              </button>
+            </div>
             <button className="filter-button">
               <Search size={16} />
               Search tasks
             </button>
+            <button className="filter-button" onClick={handleSaveView}>
+              Save Current View
+            </button>
           </div>
           <FilterBuilder onApply={setActiveFilter} />
+          <div className="saved-views-section">
+            <h3>Saved Views</h3>
 
+            {savedViews.length === 0 ? (
+              <p>No saved views yet. Save your current view to get started.</p>
+            ) : (
+              <div className="saved-views-list">
+                {savedViews.map((savedView) => (
+                  <div className="saved-view-item" key={savedView.id}>
+                    <div>
+                      <strong>{savedView.name}</strong>
+                      <small>
+                        {savedView.viewMode === "kanban" ? "Board View" : "Table View"}
+                      </small>
+                    </div>
+
+                    <button onClick={() => handleLoadView(savedView)}>
+                      Load
+                    </button>
+
+                    <button onClick={() => handleDeleteView(savedView.id)}>
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           {viewMode === "kanban" ? (
             <KanbanBoard
               tasks={filteredTasks}
