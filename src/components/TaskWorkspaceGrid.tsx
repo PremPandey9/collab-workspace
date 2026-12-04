@@ -68,7 +68,8 @@ export default function TaskWorkspaceGrid({
 
   const [client, setClient] = useState<TaskProcessorClient | null>(null);
   const [search, setSearch] = useState(initialQuery?.search ?? "");
-  const effectiveSearch = externalSearchQuery?.trim() || search;
+  const effectiveSearch =
+    externalSearchQuery !== undefined ? externalSearchQuery.trim() : search;
   const [status, setStatus] = useState<TaskStatus | "all">(
     initialQuery?.status ?? "all",
   );
@@ -231,8 +232,8 @@ export default function TaskWorkspaceGrid({
             className="tw-search"
             type="search"
             value={search}
-            placeholder="Search task titles..."
-            aria-label="Search tasks by title"
+            placeholder="Search task titles and descriptions..."
+            aria-label="Search tasks by title or description"
             onChange={(event) => setSearch(event.target.value)}
           />
         )}

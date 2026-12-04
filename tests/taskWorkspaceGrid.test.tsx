@@ -92,7 +92,7 @@ describe("TaskWorkspaceGrid", () => {
     expect(screen.getByText("Beta")).toBeTruthy();
     expect(screen.queryByText("Gamma")).toBeNull();
 
-    fireEvent.change(screen.getByLabelText("Search tasks by title"), {
+    fireEvent.change(screen.getByLabelText("Search tasks by title or description"), {
       target: { value: "Beta" },
     });
 
