@@ -16,6 +16,7 @@ import KanbanBoard from "./components/KanbanBoard";
 import "./App.css";
 
 import type {
+  Task,
   TaskStatus,
   ViewMode,
   FilterAST,
@@ -23,6 +24,13 @@ import type {
 
 import { useWorkspace, useWorkspaceStore } from "../../src/store/context";
 import { filterTasks } from "../../src/filters/evaluateFilter";
+
+const STATUS_ORDER: readonly TaskStatus[] = [
+  "todo",
+  "in-progress",
+  "review",
+  "done",
+];
 
 function isFilterAST(value: unknown): value is FilterAST {
   if (!value || typeof value !== "object") return false;
@@ -66,10 +74,26 @@ function App() {
   const state = useWorkspace();
   const viewMode = state.view;
   const activeFilter = state.filters;
-  const tasks = useMemo(
-    () => Object.values(state.tasksById),
-    [state.tasksById],
-  );
+  const tasks = useMemo(() => {
+    const ordered: Task[] = [];
+    const seen = new Set<string>();
+
+    for (const status of STATUS_ORDER) {
+      for (const id of state.orderByStatus[status]) {
+        const task = state.tasksById[id];
+        if (task && !seen.has(id)) {
+          seen.add(id);
+          ordered.push(task);
+        }
+      }
+    }
+
+    for (const task of Object.values(state.tasksById)) {
+      if (!seen.has(task.id)) ordered.push(task);
+    }
+
+    return ordered;
+  }, [state.tasksById, state.orderByStatus]);
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -220,12 +244,10 @@ function App() {
 
   function handleMoveTask(taskId: string, newStatus: TaskStatus) {
     const task = store.getTask(taskId);
-    const order = store.getState().orderByStatus[newStatus];
-    const position =
-      task?.status === newStatus
-        ? Math.max(0, order.length - 1)
-        : order.length;
 
+    if (!task || task.status === newStatus) return;
+
+    const position = store.getState().orderByStatus[newStatus].length;
     store.moveTask(taskId, newStatus, position);
   }
 
@@ -323,7 +345,11 @@ function App() {
               </p>
             </div>
 
-            <button className="primary-button">
+            <button
+              className="primary-button"
+              type="button"
+              onClick={handleCreateTask}
+            >
               <Plus size={18} />
               Add Task
             </button>
