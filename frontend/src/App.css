@@ -1105,3 +1105,119 @@ button {
 .saved-view-item button:hover {
   background: #f3f4f6;
 }
+/* Shared TaskWorkspaceGrid (light integration theme) */
+
+.task-grid-container {
+  margin-top: 20px;
+}
+
+.task-grid-container .tw-toolbar {
+  background: #ffffff;
+  border-color: #e8edf3;
+}
+
+.task-grid-container .tw-search,
+.task-grid-container .tw-select,
+.task-grid-container .tw-date input {
+  background: #ffffff;
+  border-color: #dbe3ec;
+  color: #172033;
+}
+
+.task-grid-container .tw-search::placeholder {
+  color: #94a3b8;
+}
+
+.task-grid-container .tw-date {
+  color: #64748b;
+}
+
+.task-grid-container .tw-button {
+  background: #ffffff;
+  border-color: #dbe3ec;
+  color: #334155;
+}
+
+.task-grid-container .tw-button:hover {
+  border-color: #6258df;
+}
+
+.task-grid-container .tw-status {
+  color: #64748b;
+}
+
+.task-grid-container .tw-total {
+  color: #94a3b8;
+}
+
+.task-grid-container .tw-error {
+  color: #b91c1c;
+}
+
+.task-grid-container .tw-retry {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.task-grid-container .dg {
+  --dg-border: #e8edf3;
+  --dg-surface: #ffffff;
+  --dg-header: #f8fafc;
+  --dg-text: #172033;
+  --dg-muted: #64748b;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+}
+
+.task-grid-container .dg-scroll {
+  background: #ffffff;
+}
+
+.task-grid-container .dg-row {
+  border-bottom-color: #eef2f7;
+}
+
+.task-grid-container .dg-row:nth-child(even) {
+  background: #fafbfe;
+}
+
+.task-grid-container .dg-row:hover {
+  background: #f1f0ff;
+}
+
+.task-grid-container .dg-title {
+  color: #172033;
+}
+
+.task-grid-container .dg-footer {
+  background: #f8fafc;
+}
+
+.task-grid-container .dg-footer-note {
+  color: #94a3b8;
+}
+
+.task-grid-container .dg-status-todo {
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+  color: #475569;
+}
+
+.task-grid-container .dg-status-in-progress {
+  background: #eff6ff;
+  border-color: #dbeafe;
+  color: #1d4ed8;
+}
+
+.task-grid-container .dg-status-review {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
+}
+
+.task-grid-container .dg-status-done {
+  background: #ecfdf5;
+  border-color: #d1fae5;
+  color: #047857;
+}

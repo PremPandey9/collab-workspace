@@ -1,7 +1,7 @@
 import FilterBuilder from "./components/FilterBuilder";
-import TaskGrid from "./components/TaskGrid";
+import TaskWorkspaceGrid from "../../src/components/TaskWorkspaceGrid";
 import CommandPalette from "./components/CommandPalette";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutDashboard,
   Table2,
@@ -16,13 +16,13 @@ import KanbanBoard from "./components/KanbanBoard";
 import "./App.css";
 
 import type {
-  Task,
   TaskStatus,
   ViewMode,
   FilterAST,
 } from "../../src/types/workspace";
 
-import { filterTasks } from "./utils/filterTasks";
+import { useWorkspace, useWorkspaceStore } from "../../src/store/context";
+import { filterTasks } from "../../src/filters/evaluateFilter";
 
 function isFilterAST(value: unknown): value is FilterAST {
   if (!value || typeof value !== "object") return false;
@@ -58,72 +58,18 @@ function isFilterAST(value: unknown): value is FilterAST {
     filter: FilterAST | null;
     createdAt: string;
   }
-  const initialTasks: Task[] = [
-  {
-    id: "1",
-    title: "Design workspace dashboard",
-    description: "Create the initial dashboard layout",
-    status: "todo",
-    priority: "high",
-    assigneeId: null,
-    dueDate: null,
-    tags: ["Design", "UI"],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: "2",
-    title: "Build Kanban components",
-    description: "Create reusable board components",
-    status: "todo",
-    priority: "medium",
-    assigneeId: null,
-    dueDate: null,
-    tags: ["React"],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: "3",
-    title: "Implement task management",
-    description: "Add task creation and editing",
-    status: "in-progress",
-    priority: "urgent",
-    assigneeId: null,
-    dueDate: null,
-    tags: ["Development"],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: "4",
-    title: "Review application design",
-    description: "Review the workspace UI",
-    status: "review",
-    priority: "low",
-    assigneeId: null,
-    dueDate: null,
-    tags: ["Review"],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: "5",
-    title: "Prepare project documentation",
-    description: "Document the application architecture",
-    status: "done",
-    priority: "medium",
-    assigneeId: null,
-    dueDate: null,
-    tags: ["Documentation"],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
 
 function App() {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const skipNextUrlUpdate = useRef(false);
+  const store = useWorkspaceStore();
+  const state = useWorkspace();
+  const viewMode = state.view;
+  const activeFilter = state.filters;
+  const tasks = useMemo(
+    () => Object.values(state.tasksById),
+    [state.tasksById],
+  );
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -138,7 +84,6 @@ function App() {
       window.removeEventListener("keydown", handleGlobalKeyDown);
     };
   }, []);
-  const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [savedViews, setSavedViews] = useState<SavedView[]>(() => {
     try {
       const storedViews = localStorage.getItem("collabspace-saved-views");
@@ -163,11 +108,6 @@ function App() {
       return [];
     }
   });
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get("view") === "grid" ? "grid" : "kanban";
-  });
-
   useEffect(() => {
     localStorage.setItem(
       "collabspace-saved-views",
@@ -175,19 +115,26 @@ function App() {
     );
   }, [savedViews]);
 
-  const [activeFilter, setActiveFilter] = useState<FilterAST | null>(() => {
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const savedFilter = params.get("filter");
+    const initialView: ViewMode =
+      params.get("view") === "grid" ? "grid" : "kanban";
 
-    if (!savedFilter) return null;
-
-    try {
-      const parsed: unknown = JSON.parse(savedFilter);
-      return isFilterAST(parsed) ? parsed : null;
-    } catch {
-      return null;
+    let initialFilter: FilterAST | null = null;
+    if (savedFilter) {
+      try {
+        const parsed: unknown = JSON.parse(savedFilter);
+        if (isFilterAST(parsed)) initialFilter = parsed;
+      } catch {
+        initialFilter = null;
+      }
     }
-  });
+
+    skipNextUrlUpdate.current = true;
+    store.setView(initialView);
+    store.setFilters(initialFilter);
+  }, [store]);
 
   function saveCurrentView(name: string) {
     const newView: SavedView = {
@@ -210,8 +157,8 @@ function App() {
   }
 
   function handleLoadView(savedView: SavedView) {
-    setViewMode(savedView.viewMode);
-    setActiveFilter(savedView.filter);
+    store.setView(savedView.viewMode);
+    store.setFilters(savedView.filter);
   }
 
   function handleDeleteView(id: string) {
@@ -249,18 +196,18 @@ function App() {
 
       skipNextUrlUpdate.current = true;
 
-      setViewMode(savedView === "grid" ? "grid" : "kanban");
+      store.setView(savedView === "grid" ? "grid" : "kanban");
 
       if (!savedFilter) {
-        setActiveFilter(null);
+        store.setFilters(null);
         return;
       }
 
       try {
         const parsed: unknown = JSON.parse(savedFilter);
-        setActiveFilter(isFilterAST(parsed) ? parsed : null);
+        store.setFilters(isFilterAST(parsed) ? parsed : null);
       } catch {
-        setActiveFilter(null);
+        store.setFilters(null);
       }
     }
 
@@ -269,19 +216,17 @@ function App() {
     return () => {
       window.removeEventListener("popstate", handlePopState);
     };
-  }, []);
+  }, [store]);
+
   function handleMoveTask(taskId: string, newStatus: TaskStatus) {
-    setTasks((currentTasks) =>
-      currentTasks.map((task) =>
-        task.id === taskId
-          ? {
-              ...task,
-              status: newStatus,
-              updatedAt: new Date().toISOString(),
-            }
-          : task
-      )
-    );
+    const task = store.getTask(taskId);
+    const order = store.getState().orderByStatus[newStatus];
+    const position =
+      task?.status === newStatus
+        ? Math.max(0, order.length - 1)
+        : order.length;
+
+    store.moveTask(taskId, newStatus, position);
   }
 
   function handleCreateTask() {
@@ -289,26 +234,12 @@ function App() {
 
     if (!title || !title.trim()) return;
 
-    const now = new Date().toISOString();
+    store.createTask({ title: title.trim() });
+  }
 
-    const newTask: Task = {
-      id: crypto.randomUUID(),
-      title: title.trim(),
-      description: "",
-      status: "todo",
-      priority: "medium",
-      assigneeId: null,
-      dueDate: null,
-      tags: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-    setTasks((currentTasks) => [...currentTasks, newTask]);
-    }
-
-    function handleSetView(view: ViewMode) {
-      setViewMode(view);
-    }
+  function handleSetView(view: ViewMode) {
+    store.setView(view);
+  }
 
   return (
     <div className="workspace">
@@ -422,7 +353,7 @@ function App() {
               Save Current View
             </button>
           </div>
-          <FilterBuilder onApply={setActiveFilter} />
+          <FilterBuilder onApply={(filter) => store.setFilters(filter)} />
           <div className="saved-views-section">
             <h3>Saved Views</h3>
 
@@ -457,7 +388,13 @@ function App() {
               onMoveTask={handleMoveTask}
             />
           ) : (
-            <TaskGrid tasks={filteredTasks} />
+            <div className="task-grid-container">
+              <TaskWorkspaceGrid
+                store={store}
+                filter={activeFilter}
+                height={560}
+              />
+            </div>
           )}
         </section>
         </main>

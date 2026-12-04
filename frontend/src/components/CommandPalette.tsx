@@ -57,11 +57,6 @@ function CommandPalette({
         .every((word) => searchText.includes(word));
     });
 
-    // PASTE THE KEYBOARD NAVIGATION CODE HERE
-    useEffect(() => {
-    setSelectedIndex(0);
-    }, [query]);
-
     useEffect(() => {
         inputRef.current?.focus();
     }, []);
@@ -109,7 +104,10 @@ function CommandPalette({
             type="text"
             placeholder="Search commands..."
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setSelectedIndex(0);
+            }}
             onKeyDown={handleKeyDown}
           />
           <button type="button" onClick={onClose} aria-label="Close">

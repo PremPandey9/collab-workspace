@@ -36,6 +36,11 @@ export interface TaskWorkspaceGridProps {
   resolveAssignee?: (assigneeId: string) => string;
   initialQuery?: TaskGridInitialQuery;
   workerFactory?: WorkerFactory;
+  /*
+   * Optional host-level FilterAST, such as a saved view or a filter builder.
+   * It is AND-ed with the grid's own toolbar conditions.
+   */
+  filter?: FilterAST | null;
 }
 
 const UNASSIGNED = "__unassigned__";
@@ -53,6 +58,7 @@ export default function TaskWorkspaceGrid({
   resolveAssignee,
   initialQuery,
   workerFactory,
+  filter: externalFilter,
 }: TaskWorkspaceGridProps) {
   const state = useWorkspaceState(store);
 
@@ -136,6 +142,16 @@ export default function TaskWorkspaceGrid({
     return { type: "group", operator: "AND", conditions };
   }, [status, priority, assignee, dueBefore]);
 
+  const queryFilter = useMemo<FilterAST | null>(() => {
+    if (!externalFilter) return filter;
+    if (!filter) return externalFilter;
+    return {
+      type: "group",
+      operator: "AND",
+      conditions: [filter, externalFilter],
+    };
+  }, [filter, externalFilter]);
+
   const sort = useMemo<SortSpec>(
     () => ({ field: sortField, direction: sortDirection }),
     [sortField, sortDirection],
@@ -149,7 +165,7 @@ export default function TaskWorkspaceGrid({
 
     const timer = setTimeout(() => {
       client
-        .query({ search, filter, sort })
+        .query({ search, filter: queryFilter, sort })
         .then((result) => {
           if (cancelled) return;
           setIds(result.taskIds);
@@ -169,7 +185,7 @@ export default function TaskWorkspaceGrid({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [client, state, search, filter, sort, retryNonce]);
+  }, [client, state, search, queryFilter, sort, retryNonce]);
 
   const assigneeOptions = useMemo(() => {
     const names = new Map<string, string>();
