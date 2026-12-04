@@ -1,4 +1,5 @@
 import type {
+  CommandAction,
   FilterAST,
   SyncState,
   Task,
@@ -19,7 +20,7 @@ import {
   type TaskChanges,
 } from "./commands";
 import { CommandHistory } from "./history";
-import type { StoreCommandAction, WorkspaceState } from "./types";
+import type { WorkspaceState } from "./types";
 import { isTaskStatus, TASK_STATUSES } from "./types";
 
 const TASK_PRIORITIES: readonly TaskPriority[] = [
@@ -173,7 +174,7 @@ export class WorkspaceStore {
     this.commit(next);
   }
 
-  dispatch(action: StoreCommandAction): void {
+  dispatch(action: CommandAction): void {
     switch (action.type) {
       case "CREATE_TASK": {
         this.commitCommand(new CreateTaskCommand(action.task));

@@ -10,6 +10,10 @@ import {
   type TaskWriter,
 } from "../src/persistence/persistenceCoordinator";
 import { IndexedDbTaskRepository } from "../src/persistence/taskRepository";
+import {
+  WorkspaceProvider,
+  useWorkspaceStore,
+} from "../src/store/context";
 import { useWorkspaceState } from "../src/store/react";
 import { WorkspaceStore } from "../src/store/workspaceStore";
 import { MockRemoteServer } from "../src/sync/mockRemote";
@@ -150,7 +154,6 @@ const nullWriter: TaskWriter = {
 };
 
 interface DemoProps {
-  store: WorkspaceStore;
   remote: MockRemoteServer;
   manager: SyncManager;
   params: URLSearchParams;
@@ -169,13 +172,13 @@ function stripDemoSuffix(title: string): string {
 }
 
 function Demo({
-  store,
   remote,
   manager,
   params,
   storageSource,
   storageError,
 }: DemoProps) {
+  const store = useWorkspaceStore();
   const state = useWorkspaceState(store);
   const [online, setOnline] = useState(() => params.get("offline") !== "1");
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
@@ -364,14 +367,15 @@ async function bootstrap(): Promise<void> {
 
   createRoot(rootElement).render(
     <StrictMode>
-      <Demo
-        store={store}
-        remote={remote}
-        manager={manager}
-        params={params}
-        storageSource={storageSource}
-        storageError={storageError}
-      />
+      <WorkspaceProvider store={store}>
+        <Demo
+          remote={remote}
+          manager={manager}
+          params={params}
+          storageSource={storageSource}
+          storageError={storageError}
+        />
+      </WorkspaceProvider>
     </StrictMode>,
   );
 }

@@ -1,23 +1,10 @@
 import type {
-  CommandAction,
   FilterAST,
   SyncState,
   Task,
   TaskStatus,
   ViewMode,
 } from "../types/workspace";
-
-/*
- * The shared CommandAction union does not yet include DELETE_TASK.
- * We extend it locally and will ask Prem to merge this into
- * src/types/workspace.ts after review. Nothing shared is modified here.
- */
-export interface DeleteTaskAction {
-  type: "DELETE_TASK";
-  taskId: string;
-}
-
-export type StoreCommandAction = CommandAction | DeleteTaskAction;
 
 /*
  * The whole workspace lives in one immutable state object.

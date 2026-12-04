@@ -9,14 +9,19 @@ export {
   type Command,
   type TaskChanges,
 } from "./commands";
+export {
+  WorkspaceProvider,
+  useWorkspace,
+  useWorkspaceStore,
+  type WorkspaceProviderProps,
+} from "./context";
 export { CommandHistory } from "./history";
 export {
   TASK_STATUSES,
   isTaskStatus,
-  type DeleteTaskAction,
-  type StoreCommandAction,
   type WorkspaceState,
 } from "./types";
+export { useWorkspaceState } from "./react";
 export {
   WorkspaceStore,
   createInitialState,
