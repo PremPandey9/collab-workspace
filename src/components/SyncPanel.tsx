@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+
+import { useState } from "react";
 import { useWorkspaceState } from "../store/react";
 import type { WorkspaceStore } from "../store/workspaceStore";
 import type { MockRemoteServer } from "../sync/mockRemote";
-import type { SyncManager, SyncOutcome } from "../sync/syncManager";
+import type { SyncManager } from "../sync/syncManager";
 import "./syncPanel.css";
 
 export interface SyncPanelProps {
@@ -11,16 +12,19 @@ export interface SyncPanelProps {
   remote: MockRemoteServer;
   online: boolean;
   onToggleOnline: () => void;
-  onOutcome: (outcome: SyncOutcome) => void;
+  onSync: () => Promise<void>;
+  onRollback: () => void;
 }
 
 function stripDemoSuffix(title: string): string {
-  return title.replace(/ · (local|remote)( \d+)?$/, "");
+  return title.replace(/ - (local|remote)( \d+)?$/, "");
 }
 
 function formatTime(value: string | null): string {
   if (!value) return "never";
+
   const date = new Date(value);
+
   return Number.isNaN(date.getTime())
     ? "never"
     : date.toLocaleTimeString(undefined, {
@@ -36,24 +40,25 @@ export default function SyncPanel({
   remote,
   online,
   onToggleOnline,
-  onOutcome,
+  onSync,
+  onRollback,
 }: SyncPanelProps) {
   const state = useWorkspaceState(store);
   const [busy, setBusy] = useState(false);
   const [simulateFailures, setSimulateFailures] = useState(
     remote.failure > 0,
   );
-  const counter = useRef(0);
 
   const sync = state.sync;
   const pending = sync.pendingTaskIds.length;
 
   const runSync = async () => {
     if (busy || !online) return;
+
     setBusy(true);
+
     try {
-      const outcome = await manager.sync();
-      onOutcome(outcome);
+      await onSync();
     } finally {
       setBusy(false);
     }
@@ -62,18 +67,25 @@ export default function SyncPanel({
   const makeLocalEdit = () => {
     const task = store.getTasks()[0];
     if (!task) return;
-    counter.current += 1;
+
     store.updateTask(task.id, {
-      title: `${stripDemoSuffix(task.title)} · local ${counter.current}`,
+      title: `${stripDemoSuffix(task.title)} - local`,
     });
   };
 
   const makeConflict = () => {
     const task = store.getTasks()[0];
     if (!task) return;
+
     const base = stripDemoSuffix(task.title);
-    store.updateTask(task.id, { title: `${base} · local` });
-    remote.simulateRemoteEdit(task.id, { title: `${base} · remote` });
+
+    store.updateTask(task.id, {
+      title: `${base} - local`,
+    });
+
+    remote.simulateRemoteEdit(task.id, {
+      title: `${base} - remote`,
+    });
   };
 
   const toggleFailures = (next: boolean) => {
@@ -86,13 +98,16 @@ export default function SyncPanel({
       <div className="sync-head">
         <div>
           <p className="sync-eyebrow">MOCK SYNC</p>
+
           <div className="sync-title-row">
             <span className={`sync-badge sync-status-${sync.status}`}>
               {sync.status}
             </span>
+
             <span className={`sync-net ${online ? "is-online" : "is-offline"}`}>
               {online ? "online" : "offline"}
             </span>
+
             <span className="sync-pending">{pending} pending</span>
           </div>
         </div>
@@ -101,6 +116,7 @@ export default function SyncPanel({
           <span>
             Last synced <strong>{formatTime(sync.lastSyncedAt)}</strong>
           </span>
+
           <span>
             History <strong>{store.historySize}</strong>
           </span>
@@ -117,33 +133,48 @@ export default function SyncPanel({
         <button
           type="button"
           className="sync-btn sync-btn-primary"
-          disabled={busy || !online}
+          disabled={busy || !online || manager.isSyncing}
           onClick={() => void runSync()}
         >
-          {busy ? "Syncing…" : sync.status === "failed" ? "Retry sync" : "Sync now"}
+          {busy || manager.isSyncing
+            ? "Syncing..."
+            : sync.status === "failed"
+              ? "Retry sync"
+              : "Sync now"}
         </button>
 
         <button
           type="button"
           className="sync-btn"
-          disabled={pending === 0 || busy}
-          onClick={() => {
-            manager.rollback();
-            onOutcome({ status: "idle" });
-          }}
+          disabled={pending === 0 || busy || manager.isSyncing}
+          onClick={onRollback}
         >
           Rollback pending
         </button>
 
-        <button type="button" className="sync-btn" onClick={makeLocalEdit}>
+        <button
+          type="button"
+          className="sync-btn"
+          disabled={manager.isSyncing}
+          onClick={makeLocalEdit}
+        >
           Edit a task
         </button>
 
-        <button type="button" className="sync-btn" onClick={makeConflict}>
+        <button
+          type="button"
+          className="sync-btn"
+          disabled={manager.isSyncing}
+          onClick={makeConflict}
+        >
           Create conflict
         </button>
 
-        <button type="button" className="sync-btn" onClick={onToggleOnline}>
+        <button
+          type="button"
+          className="sync-btn"
+          onClick={onToggleOnline}
+        >
           {online ? "Go offline" : "Go online"}
         </button>
 

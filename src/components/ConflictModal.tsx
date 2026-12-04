@@ -1,3 +1,4 @@
+
 import type { Task } from "../types/workspace";
 import type { SyncConflict } from "../sync/syncManager";
 import "./conflictModal.css";
@@ -10,7 +11,9 @@ export interface ConflictModalProps {
 
 function formatDate(value: string | null): string {
   if (!value) return "—";
+
   const date = new Date(value);
+
   return Number.isNaN(date.getTime())
     ? "—"
     : date.toLocaleString(undefined, {
@@ -28,43 +31,55 @@ function VersionCard({
   tone,
 }: {
   label: string;
-  task: Task;
+  task: Task | null;
   resolveAssignee?: (assigneeId: string) => string;
   tone: "local" | "remote";
 }) {
   return (
     <section className={`conflict-version conflict-version-${tone}`}>
       <h3>{label}</h3>
-      <dl>
-        <div>
-          <dt>Title</dt>
-          <dd>{task.title}</dd>
-        </div>
-        <div>
-          <dt>Status</dt>
-          <dd>{task.status}</dd>
-        </div>
-        <div>
-          <dt>Priority</dt>
-          <dd>{task.priority}</dd>
-        </div>
-        <div>
-          <dt>Assignee</dt>
-          <dd>
-            {task.assigneeId
-              ? resolveAssignee?.(task.assigneeId) ?? task.assigneeId
-              : "Unassigned"}
-          </dd>
-        </div>
-        <div>
-          <dt>Due date</dt>
-          <dd>{formatDate(task.dueDate)}</dd>
-        </div>
-        <div>
-          <dt>Updated</dt>
-          <dd>{formatDate(task.updatedAt)}</dd>
-        </div>
-      </dl>
+
+      {task === null ? (
+        <p role="status" className="conflict-deleted">
+          This task was deleted in this version.
+        </p>
+      ) : (
+        <dl>
+          <div>
+            <dt>Title</dt>
+            <dd>{task.title}</dd>
+          </div>
+
+          <div>
+            <dt>Status</dt>
+            <dd>{task.status}</dd>
+          </div>
+
+          <div>
+            <dt>Priority</dt>
+            <dd>{task.priority}</dd>
+          </div>
+
+          <div>
+            <dt>Assignee</dt>
+            <dd>
+              {task.assigneeId
+                ? resolveAssignee?.(task.assigneeId) ?? task.assigneeId
+                : "Unassigned"}
+            </dd>
+          </div>
+
+          <div>
+            <dt>Due date</dt>
+            <dd>{formatDate(task.dueDate)}</dd>
+          </div>
+
+          <div>
+            <dt>Updated</dt>
+            <dd>{formatDate(task.updatedAt)}</dd>
+          </div>
+        </dl>
+      )}
     </section>
   );
 }
@@ -75,6 +90,7 @@ export default function ConflictModal({
   onResolve,
 }: ConflictModalProps) {
   if (conflicts.length === 0) return null;
+
   const conflict = conflicts[0];
   if (!conflict) return null;
 
@@ -87,10 +103,14 @@ export default function ConflictModal({
         aria-labelledby="conflict-title"
       >
         <p className="conflict-eyebrow">SYNC CONFLICT</p>
-        <h2 id="conflict-title">Local and remote versions differ</h2>
+
+        <h2 id="conflict-title">
+          Local and remote versions differ
+        </h2>
+
         <p className="conflict-sub">
-          Task <code>{conflict.taskId}</code> was edited in both places.
-          Choose the version to keep.
+          Task <code>{conflict.taskId}</code> has been changed or deleted
+          in one or both places. Choose which version to keep.
           {conflicts.length > 1
             ? ` ${conflicts.length - 1} more conflict(s) after this one.`
             : ""}
@@ -103,8 +123,9 @@ export default function ConflictModal({
             resolveAssignee={resolveAssignee}
             tone="local"
           />
+
           <VersionCard
-            label="Simulated remote version"
+            label="Remote version"
             task={conflict.remote}
             resolveAssignee={resolveAssignee}
             tone="remote"
@@ -119,6 +140,7 @@ export default function ConflictModal({
           >
             Keep local version
           </button>
+
           <button
             type="button"
             className="conflict-btn conflict-btn-primary"

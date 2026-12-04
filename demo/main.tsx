@@ -195,6 +195,16 @@ function Demo({
     setConflicts(outcome.status === "conflict" ? outcome.conflicts : []);
   }, []);
 
+  const handleSync = useCallback(async () => {
+    const outcome = await manager.sync();
+    handleOutcome(outcome);
+  }, [manager, handleOutcome]);
+
+  const handleRollback = useCallback(() => {
+    if (!manager.rollback()) return;
+    handleOutcome({ status: "idle" });
+  }, [manager, handleOutcome]);
+
   const handleResolve = useCallback(
     (taskId: string, choice: "local" | "remote") => {
       manager.resolveConflict(taskId, choice);
@@ -295,7 +305,8 @@ function Demo({
         remote={remote}
         online={online}
         onToggleOnline={() => setOnline((current) => !current)}
-        onOutcome={handleOutcome}
+        onSync={handleSync}
+        onRollback={handleRollback}
       />
 
       <section className="demo-grid-section" aria-label="Worker-backed task grid">

@@ -134,4 +134,63 @@ describe("PersistenceCoordinator", () => {
     expect(writes.find((task) => task.id === "a")?.title).toBe("Retry me");
     coordinator.stop();
   });
+
+  it("persists changes captured while another flush is still running", async () => {
+    const store = new WorkspaceStore([makeTask("a"), makeTask("b")]);
+
+    let releaseFirstWrite!: () => void;
+    let signalFirstWriteStarted!: () => void;
+
+    const firstWriteStarted = new Promise<void>((resolve) => {
+      signalFirstWriteStarted = resolve;
+    });
+
+    const writes: Task[][] = [];
+    let writeCount = 0;
+
+    const writer = {
+      putMany: async (tasks: readonly Task[]) => {
+        writeCount += 1;
+
+        if (writeCount === 1) {
+          signalFirstWriteStarted();
+          await new Promise<void>((resolve) => {
+            releaseFirstWrite = resolve;
+          });
+        }
+
+        writes.push([...tasks]);
+      },
+      deleteMany: async () => undefined,
+    };
+
+    const coordinator = new PersistenceCoordinator(writer, store, {
+      debounceMs: 10,
+    });
+
+    coordinator.start();
+
+    store.updateTask("a", { title: "First update" });
+    const firstFlush = coordinator.flush();
+
+    await firstWriteStarted;
+
+    store.updateTask("b", { title: "Second update" });
+
+    // Allow the second debounce timer to fire while the first write is pending.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    releaseFirstWrite();
+    await firstFlush;
+
+    // Allow the scheduled follow-up flush to complete.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(writeCount).toBe(2);
+    expect(
+      writes.flat().find((task) => task.id === "b")?.title,
+    ).toBe("Second update");
+
+    coordinator.stop();
+  });
 });

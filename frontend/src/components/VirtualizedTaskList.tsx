@@ -6,12 +6,14 @@ import type { Task } from "../../../src/types/workspace";
 
 interface VirtualizedTaskListProps {
   tasks: Task[];
-  renderTask: (task: Task) => ReactNode;
+  renderTask: (task: Task, index: number) => ReactNode;
+  emptySlot?: ReactNode;
 }
 
 function VirtualizedTaskList({
   tasks,
   renderTask,
+  emptySlot,
 }: VirtualizedTaskListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
 
@@ -20,7 +22,7 @@ function VirtualizedTaskList({
     getScrollElement: () => parentRef.current,
     estimateSize: () => 180,
     overscan: 3,
-    getItemKey: (index) => tasks[index].id,
+    getItemKey: (index) => tasks[index]?.id ?? index,
   });
 
   return (
@@ -28,35 +30,40 @@ function VirtualizedTaskList({
       ref={parentRef}
       className="task-list"
     >
-      <div
-        style={{
-          height: `${virtualizer.getTotalSize()}px`,
-          width: "100%",
-          position: "relative",
-        }}
-      >
-        {virtualizer.getVirtualItems().map((virtualItem) => {
-          const task = tasks[virtualItem.index];
+      {tasks.length === 0 && emptySlot ? (
+        emptySlot
+      ) : (
+        <div
+          style={{
+            height: `${virtualizer.getTotalSize()}px`,
+            width: "100%",
+            position: "relative",
+          }}
+        >
+          {virtualizer.getVirtualItems().map((virtualItem) => {
+            const task = tasks[virtualItem.index];
+            if (!task) return null;
 
-          return (
-            <div
-              key={virtualItem.key}
-              data-index={virtualItem.index}
-              ref={virtualizer.measureElement}
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                transform: `translateY(${virtualItem.start}px)`,
-                paddingBottom: "12px",
-              }}
-            >
-              {renderTask(task)}
-            </div>
-          );
-        })}
-      </div>
+            return (
+              <div
+                key={virtualItem.key}
+                data-index={virtualItem.index}
+                ref={virtualizer.measureElement}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  transform: `translateY(${virtualItem.start}px)`,
+                  paddingBottom: "12px",
+                }}
+              >
+                {renderTask(task, virtualItem.index)}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

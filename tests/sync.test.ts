@@ -1,3 +1,4 @@
+
 import { describe, expect, it } from "vitest";
 import { WorkspaceStore } from "../src/store/workspaceStore";
 import { MockRemoteServer } from "../src/sync/mockRemote";
@@ -101,6 +102,7 @@ describe("SyncManager", () => {
 
     const created = store.createTask({ title: "Created locally" });
     store.deleteTask("b");
+
     expect(store.getState().sync.pendingTaskIds.sort()).toEqual(
       [created.id, "b"].sort(),
     );
@@ -126,9 +128,11 @@ describe("SyncManager", () => {
     expect(store.getState().sync.pendingTaskIds).toEqual(["a"]);
 
     const conflicts = manager.getConflicts();
+
     expect(conflicts).toHaveLength(1);
-    expect(conflicts[0]?.local.title).toBe("Local version");
-    expect(conflicts[0]?.remote.title).toBe("Remote version");
+    expect(conflicts[0]?.local?.title).toBe("Local version");
+    expect(conflicts[0]?.remote?.title).toBe("Remote version");
+
     manager.dispose();
   });
 
@@ -146,6 +150,7 @@ describe("SyncManager", () => {
     expect(store.getState().sync.status).toBe("synced");
     expect(store.getState().sync.pendingTaskIds).toEqual([]);
     expect(manager.getConflicts()).toHaveLength(0);
+
     manager.dispose();
   });
 
@@ -167,6 +172,7 @@ describe("SyncManager", () => {
 
   it("does not enter undo history for sync writes", async () => {
     const { store, manager } = setup();
+
     store.updateTask("a", { title: "Local version" });
     const historyBefore = store.historySize;
 

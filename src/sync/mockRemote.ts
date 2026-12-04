@@ -1,3 +1,4 @@
+
 import type { Task } from "../types/workspace";
 
 export class SyncNetworkError extends Error {
@@ -13,6 +14,17 @@ export interface MockRemoteOptions {
   random?: () => number;
 }
 
+export interface RemotePushConflict {
+  taskId: string;
+  remote: Task | null;
+}
+
+export interface RemotePushResult {
+  applied: Task[];
+  deleted: string[];
+  conflicts: RemotePushConflict[];
+}
+
 function cloneTask(task: Task): Task {
   return { ...task, tags: [...task.tags] };
 }
@@ -26,11 +38,6 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-/*
- * Simulated remote server. push() is atomic: it builds the next map,
- * and only swaps it in after the simulated latency and failure check.
- * A failed push therefore rolls back cleanly with no partial writes.
- */
 export class MockRemoteServer {
   private tasks = new Map<string, Task>();
   private latencyMs: number;
@@ -57,7 +64,9 @@ export class MockRemoteServer {
 
   seed(tasks: readonly Task[]): void {
     this.tasks = new Map();
-    for (const task of tasks) this.tasks.set(task.id, cloneTask(task));
+    for (const task of tasks) {
+      this.tasks.set(task.id, cloneTask(task));
+    }
   }
 
   getTask(id: string): Task | null {
@@ -69,7 +78,10 @@ export class MockRemoteServer {
     return [...this.tasks.values()].map(cloneTask);
   }
 
-  simulateRemoteEdit(id: string, changes: Partial<Task>): Task | null {
+  simulateRemoteEdit(
+    id: string,
+    changes: Partial<Task>,
+  ): Task | null {
     const existing = this.tasks.get(id);
     if (!existing) return null;
 
@@ -80,18 +92,28 @@ export class MockRemoteServer {
       createdAt: existing.createdAt,
       updatedAt: nowIso(),
     };
+
     this.tasks.set(id, updated);
     return cloneTask(updated);
+  }
+
+  simulateRemoteDelete(id: string): void {
+    this.tasks.delete(id);
   }
 
   forceWrite(task: Task): void {
     this.tasks.set(task.id, cloneTask(task));
   }
 
+  forceDelete(id: string): void {
+    this.tasks.delete(id);
+  }
+
   async push(
     changes: readonly Task[],
     deletedIds: readonly string[],
-  ): Promise<{ applied: Task[]; deleted: string[] }> {
+    expectedVersions: ReadonlyMap<string, string | null>,
+  ): Promise<RemotePushResult> {
     await delay(this.latencyMs);
 
     if (this.random() < this.failureRate) {
@@ -100,14 +122,51 @@ export class MockRemoteServer {
       );
     }
 
+    const affectedIds = new Set([
+      ...changes.map((task) => task.id),
+      ...deletedIds,
+    ]);
+
+    const conflicts: RemotePushConflict[] = [];
+
+    for (const id of affectedIds) {
+      const expectedVersion = expectedVersions.get(id);
+      const currentRemote = this.tasks.get(id) ?? null;
+      const actualVersion = currentRemote?.updatedAt ?? null;
+
+      if (expectedVersion !== actualVersion) {
+        conflicts.push({
+          taskId: id,
+          remote: currentRemote ? cloneTask(currentRemote) : null,
+        });
+      }
+    }
+
+    // Reject the complete push if any task changed remotely.
+    if (conflicts.length > 0) {
+      return {
+        applied: [],
+        deleted: [],
+        conflicts,
+      };
+    }
+
     const next = new Map(this.tasks);
-    for (const task of changes) next.set(task.id, cloneTask(task));
-    for (const id of deletedIds) next.delete(id);
+
+    for (const task of changes) {
+      next.set(task.id, cloneTask(task));
+    }
+
+    for (const id of deletedIds) {
+      next.delete(id);
+    }
 
     this.tasks = next;
+
     return {
       applied: changes.map(cloneTask),
       deleted: [...deletedIds],
+      conflicts: [],
     };
   }
 }

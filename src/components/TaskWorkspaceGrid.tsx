@@ -34,6 +34,7 @@ export interface TaskWorkspaceGridProps {
   store: WorkspaceStore;
   height?: number;
   resolveAssignee?: (assigneeId: string) => string;
+  onRowClick?: (task: Task) => void;
   initialQuery?: TaskGridInitialQuery;
   workerFactory?: WorkerFactory;
   /*
@@ -56,6 +57,7 @@ export default function TaskWorkspaceGrid({
   store,
   height = 520,
   resolveAssignee,
+  onRowClick,
   initialQuery,
   workerFactory,
   filter: externalFilter,
@@ -337,6 +339,7 @@ export default function TaskWorkspaceGrid({
         tasks={tasks}
         height={height}
         resolveAssignee={resolveAssignee}
+        onRowClick={onRowClick}
       />
     </section>
   );
