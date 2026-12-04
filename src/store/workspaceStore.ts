@@ -290,6 +290,80 @@ export class WorkspaceStore {
     this.commit({ ...this.state, filters });
   }
 
+  /*
+   * Sync state is not a user edit, so it never enters undo history.
+   */
+  setSyncState(next: SyncState): void {
+    this.commit({
+      ...this.state,
+      sync: { ...next, pendingTaskIds: [...next.pendingTaskIds] },
+    });
+  }
+
+  patchSyncState(patch: Partial<SyncState>): void {
+    this.setSyncState({ ...this.state.sync, ...patch });
+  }
+
+  /*
+   * Used by sync/conflict resolution to apply a server-approved task
+   * without creating an undo entry. The SyncManager suppresses its own
+   * change tracking around these calls.
+   */
+  applySyncedTask(task: Task): void {
+    assertTask(task);
+
+    const existing = this.state.tasksById[task.id];
+    const order: Record<TaskStatus, string[]> = {
+      todo: [...this.state.orderByStatus.todo],
+      "in-progress": [...this.state.orderByStatus["in-progress"]],
+      review: [...this.state.orderByStatus.review],
+      done: [...this.state.orderByStatus.done],
+    };
+
+    let previousIndex = -1;
+    for (const status of TASK_STATUSES) {
+      const index = order[status].indexOf(task.id);
+      if (index !== -1) {
+        previousIndex = index;
+        order[status].splice(index, 1);
+      }
+    }
+
+    const target = order[task.status];
+    const insertAt =
+      existing && existing.status === task.status && previousIndex >= 0
+        ? Math.min(previousIndex, target.length)
+        : target.length;
+    target.splice(insertAt, 0, task.id);
+
+    this.commit({
+      ...this.state,
+      tasksById: {
+        ...this.state.tasksById,
+        [task.id]: { ...task, tags: [...task.tags] },
+      },
+      orderByStatus: order,
+    });
+  }
+
+  applySyncedDelete(taskId: string): void {
+    if (!this.state.tasksById[taskId]) return;
+
+    const tasksById = { ...this.state.tasksById };
+    delete tasksById[taskId];
+
+    const order: Record<TaskStatus, string[]> = {
+      todo: this.state.orderByStatus.todo.filter((id) => id !== taskId),
+      "in-progress": this.state.orderByStatus["in-progress"].filter(
+        (id) => id !== taskId,
+      ),
+      review: this.state.orderByStatus.review.filter((id) => id !== taskId),
+      done: this.state.orderByStatus.done.filter((id) => id !== taskId),
+    };
+
+    this.commit({ ...this.state, tasksById, orderByStatus: order });
+  }
+
   undo(): boolean {
     const command = this.history.popUndo();
     if (!command) return false;
