@@ -28,9 +28,23 @@ async function bootstrap() {
   try {
     savedTasks = await repository.getAll()
 
-    if (savedTasks.length === 0) {
-      await repository.putMany(initialTasks)
-      savedTasks = initialTasks
+    const targetTaskCount = 10_000
+
+    if (savedTasks.length < targetTaskCount) {
+      const existingIds = new Set(savedTasks.map((task) => task.id))
+
+      const tasksToSeed = initialTasks
+        .filter((task) => !existingIds.has(task.id))
+        .slice(0, targetTaskCount - savedTasks.length)
+
+      const batchSize = 500
+
+      for (let index = 0; index < tasksToSeed.length; index += batchSize) {
+        const batch = tasksToSeed.slice(index, index + batchSize)
+        await repository.putMany(batch)
+      }
+
+      savedTasks = [...savedTasks, ...tasksToSeed]
     }
   } catch (error) {
     console.error('IndexedDB unavailable, falling back to memory:', error)
