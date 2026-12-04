@@ -1,7 +1,7 @@
+
 import { describe, expect, it, vi } from "vitest";
 import {
   TaskProcessorClient,
-  WorkerRequestError,
   type WorkerLike,
 } from "../src/workers/taskProcessorClient";
 import type { Task } from "../src/types/workspace";
@@ -30,7 +30,7 @@ function makeTask(): Task {
   return {
     id: "t-1",
     title: "Task",
-    description: "",
+    description: "Test description",
     status: "todo",
     priority: "medium",
     assigneeId: null,
@@ -41,26 +41,36 @@ function makeTask(): Task {
   };
 }
 
+const emptyQuery = {
+  search: "",
+  filter: null,
+  sort: null,
+};
+
 describe("TaskProcessorClient", () => {
   it("sends the task snapshot to the worker", () => {
     const worker = new FakeWorker();
-    const client = new TaskProcessorClient({ workerFactory: () => worker });
+    const client = new TaskProcessorClient({
+      workerFactory: () => worker,
+    });
+
     client.setTasks([makeTask()]);
 
     expect(worker.sent[0]).toMatchObject({ type: "SET_TASKS" });
+    expect(worker.sent[1]).toMatchObject({ type: "SET_TASKS" });
+
     client.dispose();
   });
 
   it("resolves a query by request id", async () => {
     const worker = new FakeWorker();
-    const client = new TaskProcessorClient({ workerFactory: () => worker });
-
-    const promise = client.query({
-      search: "",
-      filter: null,
-      sort: null,
+    const client = new TaskProcessorClient({
+      workerFactory: () => worker,
     });
+
+    const promise = client.query(emptyQuery);
     const sent = worker.sent.at(-1) as { requestId: number };
+
     worker.reply({
       type: "RESULT",
       requestId: sent.requestId,
@@ -72,15 +82,19 @@ describe("TaskProcessorClient", () => {
       taskIds: ["t-1"],
       total: 1,
     });
+
     client.dispose();
   });
 
-  it("rejects the request when the worker reports an error", async () => {
+  it("rejects a query when the worker reports a query error", async () => {
     const worker = new FakeWorker();
-    const client = new TaskProcessorClient({ workerFactory: () => worker });
+    const client = new TaskProcessorClient({
+      workerFactory: () => worker,
+    });
 
-    const promise = client.query({ search: "", filter: null, sort: null });
+    const promise = client.query(emptyQuery);
     const sent = worker.sent.at(-1) as { requestId: number };
+
     worker.reply({
       type: "ERROR",
       requestId: sent.requestId,
@@ -88,40 +102,88 @@ describe("TaskProcessorClient", () => {
     });
 
     await expect(promise).rejects.toThrow("Bad query");
+
     client.dispose();
   });
 
-  it("rejects when the worker crashes", async () => {
+  it("falls back to main-thread processing when worker creation fails", async () => {
+    const onError = vi.fn();
+
+    const client = new TaskProcessorClient({
+      workerFactory: () => {
+        throw new Error("Worker unavailable");
+      },
+      onError,
+    });
+
+    client.setTasks([makeTask()]);
+
+    await expect(client.query(emptyQuery)).resolves.toEqual({
+      taskIds: ["t-1"],
+      total: 1,
+    });
+
+    expect(onError).toHaveBeenCalledWith(
+      "Unable to start the task worker. Using main-thread processing.",
+    );
+
+    client.dispose();
+  });
+
+  it("falls back to main-thread processing when the worker crashes", async () => {
     const worker = new FakeWorker();
     const onError = vi.fn();
+
     const client = new TaskProcessorClient({
       workerFactory: () => worker,
       onError,
     });
 
-    const promise = client.query({ search: "", filter: null, sort: null });
+    client.setTasks([makeTask()]);
+
+    const promise = client.query(emptyQuery);
+
     worker.onerror?.({ message: "Worker crashed" } as ErrorEvent);
 
-    await expect(promise).rejects.toBeInstanceOf(WorkerRequestError);
-    expect(onError).toHaveBeenCalledWith("Worker crashed");
+    await expect(promise).resolves.toEqual({
+      taskIds: ["t-1"],
+      total: 1,
+    });
+
+    expect(worker.terminated).toBe(true);
+    expect(onError).toHaveBeenCalledWith(
+      expect.stringContaining("Worker crashed"),
+    );
+
     client.dispose();
   });
 
-  it("times out a request that never answers", async () => {
+  it("falls back to main-thread processing when a request times out", async () => {
     vi.useFakeTimers();
+
     const worker = new FakeWorker();
     const client = new TaskProcessorClient({
       workerFactory: () => worker,
       timeoutMs: 25,
     });
 
-    const assertion = expect(
-      client.query({ search: "", filter: null, sort: null }),
-    ).rejects.toThrow(/did not answer/);
+    try {
+      client.setTasks([makeTask()]);
 
-    await vi.advanceTimersByTimeAsync(30);
-    await assertion;
-    vi.useRealTimers();
-    client.dispose();
+      const promise = client.query(emptyQuery);
+
+      const assertion = expect(promise).resolves.toEqual({
+        taskIds: ["t-1"],
+        total: 1,
+      });
+
+      await vi.advanceTimersByTimeAsync(30);
+      await assertion;
+
+      expect(worker.terminated).toBe(true);
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+    }
   });
 });
