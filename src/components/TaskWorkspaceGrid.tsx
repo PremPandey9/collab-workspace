@@ -42,6 +42,7 @@ export interface TaskWorkspaceGridProps {
    * It is AND-ed with the grid's own toolbar conditions.
    */
   filter?: FilterAST | null;
+  searchQuery?: string;
 }
 
 const UNASSIGNED = "__unassigned__";
@@ -61,11 +62,13 @@ export default function TaskWorkspaceGrid({
   initialQuery,
   workerFactory,
   filter: externalFilter,
+  searchQuery: externalSearchQuery,
 }: TaskWorkspaceGridProps) {
   const state = useWorkspaceState(store);
 
   const [client, setClient] = useState<TaskProcessorClient | null>(null);
   const [search, setSearch] = useState(initialQuery?.search ?? "");
+  const effectiveSearch = externalSearchQuery?.trim() || search;
   const [status, setStatus] = useState<TaskStatus | "all">(
     initialQuery?.status ?? "all",
   );
@@ -167,7 +170,7 @@ export default function TaskWorkspaceGrid({
 
     const timer = setTimeout(() => {
       client
-        .query({ search, filter: queryFilter, sort })
+        .query({ search: effectiveSearch, filter: queryFilter, sort })
         .then((result) => {
           if (cancelled) return;
           setIds(result.taskIds);
@@ -187,7 +190,7 @@ export default function TaskWorkspaceGrid({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [client, state, search, queryFilter, sort, retryNonce]);
+  }, [client, state, effectiveSearch, queryFilter, sort, retryNonce]);
 
   const assigneeOptions = useMemo(() => {
     const names = new Map<string, string>();

@@ -152,6 +152,7 @@ function App({
   maxSyncRetries = DEFAULT_MAX_SYNC_RETRIES,
 }: AppProps = {}) {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [editorState, setEditorState] = useState<TaskEditorState | null>(null);
 
   const [online, setOnline] = useState(() =>
@@ -540,7 +541,18 @@ function App({
     );
   }
 
-  const filteredTasks = filterTasks(tasks, activeFilter);
+  const filteredTasks = useMemo(() => {
+    const filtered = filterTasks(tasks, activeFilter);
+    const query = searchQuery.trim().toLowerCase();
+
+    if (!query) return filtered;
+
+    return filtered.filter((task) =>
+      `${task.title} ${task.description ?? ""}`
+        .toLowerCase()
+        .includes(query),
+    );
+  }, [tasks, activeFilter, searchQuery]);
 
   // Keep the URL synchronized with the current view and filter.
   useEffect(() => {
@@ -987,10 +999,14 @@ function App({
                 </button>
               </div>
 
-              <button type="button" className="filter-button">
-                <Search size={16} />
-                Search tasks
-              </button>
+              <input
+                type="search"
+                className="tw-search"
+                placeholder="Search tasks..."
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                aria-label="Search tasks"
+              />
 
               <button
                 type="button"
@@ -1054,6 +1070,7 @@ function App({
               <TaskWorkspaceGrid
                 store={store}
                 filter={activeFilter}
+                searchQuery={searchQuery}
                 resolveAssignee={resolveAssignee}
                 onRowClick={handleEditTask}
                 height={560}
