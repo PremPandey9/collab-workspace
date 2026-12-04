@@ -1,0 +1,165 @@
+.sync-panel {
+  margin-bottom: 16px;
+  padding: 16px;
+  border: 1px solid #1f2a3a;
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(56, 189, 248, 0.055), transparent 70%),
+    rgba(15, 23, 42, 0.72);
+}
+
+.sync-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sync-eyebrow {
+  margin: 0 0 6px;
+  color: #38bdf8;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.sync-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-badge {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.sync-status-idle {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+.sync-status-pending {
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.24);
+  color: #fcd34d;
+}
+
+.sync-status-synced {
+  background: rgba(52, 211, 153, 0.12);
+  border-color: rgba(52, 211, 153, 0.24);
+  color: #6ee7b7;
+}
+
+.sync-status-failed {
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.24);
+  color: #fca5a5;
+}
+
+.sync-status-conflict {
+  background: rgba(167, 139, 250, 0.14);
+  border-color: rgba(167, 139, 250, 0.28);
+  color: #c4b5fd;
+}
+
+.sync-net {
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.sync-net.is-online {
+  color: #6ee7b7;
+}
+
+.sync-net.is-offline {
+  color: #fbbf24;
+}
+
+.sync-pending {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.sync-meta {
+  display: flex;
+  gap: 16px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.sync-meta strong {
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.sync-error {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  border-radius: 8px;
+  background: rgba(248, 113, 113, 0.08);
+  color: #fca5a5;
+  font-size: 12.5px;
+}
+
+.sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sync-btn {
+  padding: 8px 12px;
+  border: 1px solid #263449;
+  border-radius: 8px;
+  background: #101a2b;
+  color: #dbe6f5;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sync-btn:hover:not(:disabled) {
+  border-color: #38bdf8;
+}
+
+.sync-btn:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+.sync-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.sync-btn-primary {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.14);
+  color: #bae6fd;
+}
+
+.sync-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 4px;
+  color: #94a3b8;
+  font-size: 12px;
+  user-select: none;
+}
+
+.sync-toggle input {
+  accent-color: #38bdf8;
+}

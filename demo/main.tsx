@@ -1,11 +1,21 @@
-import { useMemo, useState } from "react";
-import { StrictMode } from "react";
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import DataGrid from "../src/components/DataGrid";
+import ConflictModal from "../src/components/ConflictModal";
+import SyncPanel from "../src/components/SyncPanel";
+import TaskWorkspaceGrid, {
+  type TaskGridInitialQuery,
+} from "../src/components/TaskWorkspaceGrid";
+import {
+  PersistenceCoordinator,
+  type TaskWriter,
+} from "../src/persistence/persistenceCoordinator";
+import { IndexedDbTaskRepository } from "../src/persistence/taskRepository";
 import { useWorkspaceState } from "../src/store/react";
-import { TASK_STATUSES, type WorkspaceState } from "../src/store/types";
 import { WorkspaceStore } from "../src/store/workspaceStore";
+import { MockRemoteServer } from "../src/sync/mockRemote";
+import { SyncManager, type SyncConflict, type SyncOutcome } from "../src/sync/syncManager";
 import type { Task, TaskPriority, TaskStatus } from "../src/types/workspace";
+import type { SortField } from "../src/workers/processTasks";
 import "./demo.css";
 
 const TASK_COUNT = 1000;
@@ -76,6 +86,12 @@ const SUBJECTS = [
   "sync retry backoff",
 ] as const;
 
+const STATUS_PARAMS = new Set(["all", "todo", "in-progress", "review", "done"]);
+const PRIORITY_PARAMS = new Set(["all", "low", "medium", "high", "urgent"]);
+const SORT_PARAMS = new Set(["title", "priority", "dueDate", "updatedAt"]);
+
+type StorageSource = "database" | "seed" | "fallback";
+
 function iso(timestamp: number): string {
   return new Date(timestamp).toISOString();
 }
@@ -106,125 +122,258 @@ function seedTasks(count: number): Task[] {
   });
 }
 
-/*
- * Demo-only display order: round-robin across status buckets so the first
- * screen shows every status type. The grid accepts any task order, which is
- * what the worker-driven sort in Task 3 will supply later.
- */
-function interleaveByStatus(state: WorkspaceState): Task[] {
-  const buckets = TASK_STATUSES.map((status) =>
-    state.orderByStatus[status]
-      .map((id) => state.tasksById[id])
-      .filter((task): task is Task => Boolean(task)),
-  );
-  const result: Task[] = [];
-  const longest = Math.max(...buckets.map((bucket) => bucket.length), 0);
-
-  for (let round = 0; round < longest; round += 1) {
-    for (const bucket of buckets) {
-      const task = bucket[round];
-      if (task) result.push(task);
-    }
-  }
-
-  return result;
+function readInitialQuery(params: URLSearchParams): TaskGridInitialQuery {
+  const status = params.get("status");
+  const priority = params.get("priority");
+  const sort = params.get("sort");
+  return {
+    search: params.get("q") ?? "",
+    status:
+      status && STATUS_PARAMS.has(status)
+        ? (status as TaskStatus | "all")
+        : "all",
+    priority:
+      priority && PRIORITY_PARAMS.has(priority)
+        ? (priority as TaskPriority | "all")
+        : "all",
+    assignee: params.get("assignee") ?? "all",
+    dueBefore: params.get("due") ?? "",
+    sortField:
+      sort && SORT_PARAMS.has(sort) ? (sort as SortField) : "updatedAt",
+    sortDirection: params.get("dir") === "asc" ? "asc" : "desc",
+  };
 }
 
-function Demo() {
-  const [store] = useState(() => new WorkspaceStore(seedTasks(TASK_COUNT)));
+const nullWriter: TaskWriter = {
+  putMany: async () => undefined,
+  deleteMany: async () => undefined,
+};
+
+interface DemoProps {
+  store: WorkspaceStore;
+  remote: MockRemoteServer;
+  manager: SyncManager;
+  params: URLSearchParams;
+  storageSource: StorageSource;
+  storageError: string | null;
+}
+
+const STORAGE_LABELS: Record<StorageSource, string> = {
+  database: "IndexedDB",
+  seed: "Seeded + saved",
+  fallback: "Memory fallback",
+};
+
+function stripDemoSuffix(title: string): string {
+  return title.replace(/ · (local|remote)( \d+)?$/, "");
+}
+
+function Demo({
+  store,
+  remote,
+  manager,
+  params,
+  storageSource,
+  storageError,
+}: DemoProps) {
   const state = useWorkspaceState(store);
-  const [revision, setRevision] = useState(0);
+  const [online, setOnline] = useState(() => params.get("offline") !== "1");
+  const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
+  const openedAutoConflict = useRef(false);
+  const openedAutoPending = useRef(false);
 
-  const tasks = useMemo(() => interleaveByStatus(state), [state]);
-  const firstTaskId = state.orderByStatus.todo[0] ?? tasks[0]?.id;
+  const initialQuery = useMemo(() => readInitialQuery(params), [params]);
+  const resolveAssignee = useCallback(
+    (id: string) => ASSIGNEE_NAMES.get(id) ?? id,
+    [],
+  );
 
-  const updateFirstTask = () => {
-    if (!firstTaskId) return;
-    const nextRevision = revision + 1;
-    const task = store.getTask(firstTaskId);
+  const handleOutcome = useCallback((outcome: SyncOutcome) => {
+    setConflicts(outcome.status === "conflict" ? outcome.conflicts : []);
+  }, []);
+
+  const handleResolve = useCallback(
+    (taskId: string, choice: "local" | "remote") => {
+      manager.resolveConflict(taskId, choice);
+      setConflicts(manager.getConflicts());
+    },
+    [manager],
+  );
+
+  useEffect(() => {
+    const goOnline = () => setOnline(true);
+    const goOffline = () => setOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (openedAutoPending.current || params.get("pending") !== "1") return;
+    openedAutoPending.current = true;
+    const task = store.getTasks()[0];
     if (!task) return;
-
-    setRevision(nextRevision);
-    store.updateTask(firstTaskId, {
-      title: `${task.title.replace(/ · edit \d+$/, "")} · edit ${nextRevision}`,
-      priority: nextRevision % 2 === 0 ? "urgent" : "high",
+    store.updateTask(task.id, {
+      title: `${stripDemoSuffix(task.title)} · local`,
     });
-  };
+  }, [params, store]);
+
+  useEffect(() => {
+    if (openedAutoConflict.current || params.get("conflict") !== "1") return;
+    openedAutoConflict.current = true;
+    const task = store.getTasks()[0];
+    if (!task) return;
+    const base = stripDemoSuffix(task.title);
+    store.updateTask(task.id, { title: `${base} · local` });
+    remote.simulateRemoteEdit(task.id, { title: `${base} · remote` });
+    void manager.sync().then((outcome) => {
+      if (outcome.status === "conflict") setConflicts(outcome.conflicts);
+    });
+  }, [params, remote, manager, store]);
+
+  const totalTasks = Object.keys(state.tasksById).length;
+  const pending = state.sync.pendingTaskIds.length;
 
   return (
     <main className="demo">
       <header className="demo-head">
         <div className="demo-intro">
           <p className="demo-eyebrow">TRACK A · WORKSPACE ENGINE</p>
-          <h1>Virtualized Task Grid</h1>
+          <h1>Offline-first task grid</h1>
           <p className="demo-sub">
-            {TASK_COUNT.toLocaleString()} seeded tasks in the store. The grid
-            mounts only the visible window plus a small overscan buffer.
+            {totalTasks.toLocaleString()} tasks load from IndexedDB. Search,
+            filter and sort run in a Web Worker; the mock sync panel exercises
+            retry, rollback and conflict resolution without a server.
           </p>
         </div>
 
         <dl className="demo-stats">
           <div>
             <dt>Tasks</dt>
-            <dd>{tasks.length.toLocaleString()}</dd>
+            <dd>{totalTasks.toLocaleString()}</dd>
           </div>
           <div>
-            <dt>To do</dt>
-            <dd>{state.orderByStatus.todo.length.toLocaleString()}</dd>
+            <dt>Pending</dt>
+            <dd>{pending}</dd>
           </div>
           <div>
-            <dt>History</dt>
-            <dd>{store.historySize}</dd>
+            <dt>Sync</dt>
+            <dd className="demo-stat-text">{state.sync.status}</dd>
+          </div>
+          <div>
+            <dt>Storage</dt>
+            <dd className="demo-stat-text">
+              {STORAGE_LABELS[storageSource]}
+            </dd>
           </div>
         </dl>
       </header>
 
-      <section className="demo-toolbar" aria-label="Store actions">
-        <button
-          type="button"
-          className="demo-btn demo-btn-primary"
-          onClick={updateFirstTask}
-        >
-          Update first task
-        </button>
-        <button
-          type="button"
-          className="demo-btn"
-          onClick={() => store.undo()}
-          disabled={!store.canUndo}
-        >
-          Undo
-        </button>
-        <button
-          type="button"
-          className="demo-btn"
-          onClick={() => store.redo()}
-          disabled={!store.canRedo}
-        >
-          Redo
-        </button>
-        <p className="demo-hint">
-          Edit the store above and watch the grid re-render. Scroll the body to
-          change which rows are mounted.
+      {!online && (
+        <p className="demo-banner demo-banner-offline" role="status">
+          Offline. Edits are saved to IndexedDB now and stay pending until you
+          sync again.
         </p>
+      )}
+
+      {storageError !== null && (
+        <p className="demo-banner demo-banner-error" role="alert">
+          IndexedDB unavailable ({storageError}). Running from memory; changes
+          will not survive a reload.
+        </p>
+      )}
+
+      <SyncPanel
+        store={store}
+        manager={manager}
+        remote={remote}
+        online={online}
+        onToggleOnline={() => setOnline((current) => !current)}
+        onOutcome={handleOutcome}
+      />
+
+      <section className="demo-grid-section" aria-label="Worker-backed task grid">
+        <div className="demo-section-head">
+          <h2>Worker-backed grid</h2>
+          <p>
+            Filter AST + sort spec cross the worker boundary; the main thread
+            only receives matching task IDs and a total.
+          </p>
+        </div>
+        <TaskWorkspaceGrid
+          store={store}
+          initialQuery={initialQuery}
+          height={520}
+          resolveAssignee={resolveAssignee}
+        />
       </section>
 
-      <DataGrid
-        tasks={tasks}
-        height={560}
-        resolveAssignee={(id) => ASSIGNEE_NAMES.get(id) ?? id}
+      <ConflictModal
+        conflicts={conflicts}
+        resolveAssignee={resolveAssignee}
+        onResolve={handleResolve}
       />
     </main>
   );
 }
 
-const rootElement = document.getElementById("root");
-if (!rootElement) {
-  throw new Error("Root element #root was not found.");
+async function bootstrap(): Promise<void> {
+  const repository = new IndexedDbTaskRepository();
+  let tasks: Task[];
+  let storageSource: StorageSource;
+  let storageError: string | null = null;
+
+  try {
+    tasks = await repository.getAll();
+    if (tasks.length === 0) {
+      tasks = seedTasks(TASK_COUNT);
+      await repository.putMany(tasks);
+      storageSource = "seed";
+    } else {
+      storageSource = "database";
+    }
+  } catch (error) {
+    tasks = seedTasks(TASK_COUNT);
+    storageSource = "fallback";
+    storageError = error instanceof Error ? error.message : String(error);
+  }
+
+  const store = new WorkspaceStore(tasks);
+  const writer = storageSource === "fallback" ? nullWriter : repository;
+  const coordinator = new PersistenceCoordinator(writer, store, {
+    onError: (error) => console.error("Persistence failed:", error),
+  });
+  coordinator.start();
+
+  const remote = new MockRemoteServer({ latencyMs: 650, failureRate: 0 });
+  remote.seed(tasks);
+
+  const manager = new SyncManager(store, remote);
+  manager.markBaseline(tasks);
+  manager.trackChanges();
+
+  const rootElement = document.getElementById("root");
+  if (!rootElement) {
+    throw new Error("Root element #root was not found.");
+  }
+
+  const params = new URLSearchParams(window.location.search);
+
+  createRoot(rootElement).render(
+    <StrictMode>
+      <Demo
+        store={store}
+        remote={remote}
+        manager={manager}
+        params={params}
+        storageSource={storageSource}
+        storageError={storageError}
+      />
+    </StrictMode>,
+  );
 }
 
-createRoot(rootElement).render(
-  <StrictMode>
-    <Demo />
-  </StrictMode>,
-);
+void bootstrap();
