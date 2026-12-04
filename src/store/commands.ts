@@ -71,8 +71,10 @@ function sanitizeChanges(changes: TaskChanges): TaskChanges {
 
 export class CreateTaskCommand implements Command {
   readonly label: string;
+  private readonly task: Task;
 
-  constructor(private readonly task: Task) {
+  constructor(task: Task) {
+    this.task = task;
     this.label = `Create "${task.title}"`;
   }
 
@@ -108,12 +110,12 @@ export class CreateTaskCommand implements Command {
 export class UpdateTaskCommand implements Command {
   readonly label: string;
   private readonly changes: TaskChanges;
+  private readonly previous: Task;
+  private readonly previousIndex: number;
 
-  constructor(
-    private readonly previous: Task,
-    changes: TaskChanges,
-    private readonly previousIndex: number,
-  ) {
+  constructor(previous: Task, changes: TaskChanges, previousIndex: number) {
+    this.previous = previous;
+    this.previousIndex = previousIndex;
     this.changes = sanitizeChanges(changes);
 
     if (Object.keys(this.changes).length === 0) {
@@ -176,11 +178,12 @@ export class UpdateTaskCommand implements Command {
 
 export class AssignTaskCommand implements Command {
   readonly label: string;
+  private readonly previous: Task;
+  private readonly assigneeId: string | null;
 
-  constructor(
-    private readonly previous: Task,
-    private readonly assigneeId: string | null,
-  ) {
+  constructor(previous: Task, assigneeId: string | null) {
+    this.previous = previous;
+    this.assigneeId = assigneeId;
     this.label = `Assign "${previous.title}"`;
   }
 
@@ -215,11 +218,12 @@ export class AssignTaskCommand implements Command {
 
 export class DeleteTaskCommand implements Command {
   readonly label: string;
+  private readonly task: Task;
+  private readonly index: number;
 
-  constructor(
-    private readonly task: Task,
-    private readonly index: number,
-  ) {
+  constructor(task: Task, index: number) {
+    this.task = task;
+    this.index = index;
     this.label = `Delete "${task.title}"`;
   }
 
@@ -257,13 +261,21 @@ export class DeleteTaskCommand implements Command {
 
 export class MoveTaskCommand implements Command {
   readonly label: string;
+  private readonly previous: Task;
+  private readonly fromIndex: number;
+  private readonly toStatus: TaskStatus;
+  private readonly toIndex: number;
 
   constructor(
-    private readonly previous: Task,
-    private readonly fromIndex: number,
-    private readonly toStatus: TaskStatus,
-    private readonly toIndex: number,
+    previous: Task,
+    fromIndex: number,
+    toStatus: TaskStatus,
+    toIndex: number,
   ) {
+    this.previous = previous;
+    this.fromIndex = fromIndex;
+    this.toStatus = toStatus;
+    this.toIndex = toIndex;
     if (!Number.isInteger(toIndex) || toIndex < 0) {
       throw new WorkspaceError(
         `Invalid move position "${toIndex}": expected a non-negative integer.`,
