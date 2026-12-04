@@ -97,7 +97,14 @@ export function processTasks(
   const term = query.search.trim().toLowerCase();
 
   const filtered = tasks.filter((task) => {
-    if (term !== "" && !task.title.toLowerCase().includes(term)) return false;
+
+    if (term !== "") {
+      const searchableText =
+        `${task.title} ${task.description ?? ""}`.toLowerCase();
+
+      if (!searchableText.includes(term)) return false;
+    }
+
     return matchesFilter(task, query.filter);
   });
 

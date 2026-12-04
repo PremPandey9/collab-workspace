@@ -38,6 +38,19 @@ function run(tasks: readonly Task[], query: Partial<TaskQuery>) {
 }
 
 describe("worker task processing", () => {
+  it("searches task descriptions as well as titles", () => {
+    const tasks = [
+      makeTask(0, {
+        title: "Project task",
+        description: "Database migration",
+      }),
+    ];
+
+    const result = run(tasks, { search: "migration" });
+
+    expect(result.total).toBe(1);
+    expect(result.taskIds).toEqual(["t-1"]);
+  });
   it("searches by title only", () => {
     const tasks = dataset();
     const result = run(tasks, { search: "worker search" });

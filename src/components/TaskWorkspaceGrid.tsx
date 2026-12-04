@@ -226,14 +226,17 @@ export default function TaskWorkspaceGrid({
   return (
     <section className="tw">
       <div className="tw-toolbar" aria-label="Search, filter and sort tasks">
-        <input
-          className="tw-search"
-          type="search"
-          value={search}
-          placeholder="Search task titles…"
-          aria-label="Search tasks by title"
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        {externalSearchQuery === undefined && (
+          <input
+            className="tw-search"
+            type="search"
+            value={search}
+            placeholder="Search task titles..."
+            aria-label="Search tasks by title"
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        )}
+
 
         <select
           className="tw-select"
