@@ -1,5 +1,4 @@
-
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { ReactNode } from "react";
 import type { Task } from "../../../src/types/workspace";
@@ -16,6 +15,16 @@ function VirtualizedTaskList({
   emptySlot,
 }: VirtualizedTaskListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(max-width: 650px)");
+    const updateLayout = () => setIsMobile(mediaQuery.matches);
+
+    updateLayout();
+    mediaQuery.addEventListener("change", updateLayout);
+    return () => mediaQuery.removeEventListener("change", updateLayout);
+  }, []);
 
   const virtualizer = useVirtualizer({
     count: tasks.length,
@@ -23,13 +32,25 @@ function VirtualizedTaskList({
     estimateSize: () => 180,
     overscan: 3,
     getItemKey: (index) => tasks[index]?.id ?? index,
+    enabled: !isMobile,
   });
 
+  if (isMobile) {
+    return (
+      <div className="task-list task-list-mobile">
+        {tasks.length === 0 && emptySlot
+          ? emptySlot
+          : tasks.map((task, index) => (
+              <div key={task.id} data-task-index={index}>
+                {renderTask(task, index)}
+              </div>
+            ))}
+      </div>
+    );
+  }
+
   return (
-    <div
-      ref={parentRef}
-      className="task-list"
-    >
+    <div ref={parentRef} className="task-list">
       {tasks.length === 0 && emptySlot ? (
         emptySlot
       ) : (
