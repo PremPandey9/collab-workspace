@@ -157,6 +157,15 @@ function App({
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    try { return localStorage.getItem("collabspace-theme") === "dark" ? "dark" : "light"; } catch { return "light"; }
+  });
+  const [compactMode, setCompactMode] = useState(() => {
+    try { return localStorage.getItem("collabspace-compact") === "true"; } catch { return false; }
+  });
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
+    try { return localStorage.getItem("collabspace-notifications") !== "false"; } catch { return true; }
+  });
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [online, setOnline] = useState(() =>
@@ -165,6 +174,20 @@ function App({
 
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
   const [retryNotice, setRetryNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.body.dataset.theme = theme;
+    try { localStorage.setItem("collabspace-theme", theme); } catch { /* storage may be unavailable */ }
+  }, [theme]);
+
+  useEffect(() => {
+    document.body.classList.toggle("compact-mode", compactMode);
+    try { localStorage.setItem("collabspace-compact", String(compactMode)); } catch { /* storage may be unavailable */ }
+  }, [compactMode]);
+
+  useEffect(() => {
+    try { localStorage.setItem("collabspace-notifications", String(notificationsEnabled)); } catch { /* storage may be unavailable */ }
+  }, [notificationsEnabled]);
 
   const skipNextUrlUpdate = useRef(false);
 
@@ -877,9 +900,25 @@ function App({
         <div role="dialog" aria-modal="true" aria-labelledby="settings-title" className="command-palette-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
           <div className="command-palette">
             <div className="command-menu-heading"><strong id="settings-title">Workspace Settings</strong></div>
-            <p>Workspace: Alpha Workspace</p>
-            <p>Plan: Free</p>
-            <p>Data is stored locally in this browser and synchronized by the workspace engine.</p>
+            <p>Workspace: Alpha Workspace · Free Plan</p>
+            <div className="settings-option">
+              <label htmlFor="workspace-theme">Appearance</label>
+              <select id="workspace-theme" value={theme} onChange={(event) => setTheme(event.target.value as "light" | "dark")}>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </div>
+            <div className="settings-option">
+              <label htmlFor="workspace-compact">Compact mode</label>
+              <input id="workspace-compact" type="checkbox" checked={compactMode} onChange={(event) => setCompactMode(event.target.checked)} />
+              <small>Reduce spacing in workspace panels and task cards.</small>
+            </div>
+            <div className="settings-option">
+              <label htmlFor="workspace-notifications">Notifications</label>
+              <input id="workspace-notifications" type="checkbox" checked={notificationsEnabled} onChange={(event) => setNotificationsEnabled(event.target.checked)} />
+              <small>Show the notifications control in the top bar.</small>
+            </div>
+            <p className="settings-note">Preferences are saved in this browser. Workspace data is stored locally and synchronized by the workspace engine.</p>
             <button type="button" className="primary-button" onClick={() => setSettingsOpen(false)}>Done</button>
           </div>
         </div>
@@ -929,15 +968,17 @@ function App({
               <Search size={19} />
             </button>
 
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Notifications"
-              aria-expanded={notificationsOpen}
-              onClick={() => setNotificationsOpen((open) => !open)}
-            >
-              <Bell size={19} />
-            </button>
+            {notificationsEnabled && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Notifications"
+                aria-expanded={notificationsOpen}
+                onClick={() => setNotificationsOpen((open) => !open)}
+              >
+                <Bell size={19} />
+              </button>
+            )}
 
             <div className="topbar-avatar">P</div>
           </div>
