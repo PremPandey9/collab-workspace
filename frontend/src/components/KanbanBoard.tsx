@@ -123,6 +123,7 @@ function KanbanBoard({
   );
 
   const [announcement, setAnnouncement] = useState("");
+  const [openColumnMenu, setOpenColumnMenu] = useState<TaskStatus | null>(null);
 
   const tasksByStatus = useMemo(() => {
     const grouped: Record<TaskStatus, Task[]> = {
@@ -471,11 +472,22 @@ function KanbanBoard({
               <button
                 className="icon-button small"
                 aria-label={`More options for ${column.title}`}
+                aria-expanded={openColumnMenu === column.status}
                 type="button"
+                onClick={() => setOpenColumnMenu((current) => current === column.status ? null : column.status)}
               >
                 <MoreHorizontal size={19} />
               </button>
             </div>
+
+            {openColumnMenu === column.status && (
+              <div className="saved-view-item" role="group" aria-label={`${column.title} actions`} style={{ marginBottom: 10, padding: 10 }}>
+                <button type="button" onClick={() => { onCreateTask(column.status); setOpenColumnMenu(null); }}>
+                  <Plus size={14} /> Add task to {column.title}
+                </button>
+                <button type="button" onClick={() => setOpenColumnMenu(null)}>Close menu</button>
+              </div>
+            )}
 
             <VirtualizedTaskList
               tasks={columnTasks}
