@@ -154,6 +154,10 @@ function App({
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [editorState, setEditorState] = useState<TaskEditorState | null>(null);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [online, setOnline] = useState(() =>
     typeof navigator !== "undefined" ? navigator.onLine : true,
@@ -809,16 +813,26 @@ function App({
           <span>CollabSpace</span>
         </div>
 
-        <div className="workspace-switcher">
+        <button
+          className="workspace-switcher"
+          type="button"
+          aria-expanded={workspaceMenuOpen}
+          onClick={() => setWorkspaceMenuOpen((open) => !open)}
+        >
           <div className="workspace-avatar">A</div>
-
           <div>
             <strong>Alpha Workspace</strong>
             <small>Free Plan</small>
           </div>
-
           <ChevronDown size={16} />
-        </div>
+        </button>
+        {workspaceMenuOpen && (
+          <div className="saved-view-item" role="status" style={{ margin: "8px 12px", padding: 12 }}>
+            <strong>Alpha Workspace</strong>
+            <small>Current workspace · Free Plan</small>
+            <button type="button" onClick={() => setWorkspaceMenuOpen(false)}>Close</button>
+          </div>
+        )}
 
         <p className="sidebar-label">WORKSPACE</p>
 
@@ -828,17 +842,17 @@ function App({
             <span>Kanban Board</span>
           </a>
 
-          <a className="nav-item" href="#grid">
+          <button className={`nav-item ${viewMode === "grid" ? "active" : ""}`} type="button" onClick={() => handleSetView("grid")}>
             <Table2 size={18} />
             <span>Data Grid</span>
-          </a>
+          </button>
         </nav>
 
         <div className="sidebar-bottom">
-          <a className="nav-item" href="#settings">
+          <button className="nav-item" type="button" onClick={() => setSettingsOpen(true)}>
             <Settings size={18} />
             <span>Settings</span>
-          </a>
+          </button>
 
           <div className="profile">
             <div className="profile-avatar">P</div>
@@ -850,6 +864,26 @@ function App({
           </div>
         </div>
       </aside>
+
+      {notificationsOpen && (
+        <div role="status" className="saved-views-section" style={{ position: "fixed", right: 24, top: 64, zIndex: 1000, background: "var(--surface, white)", padding: 16, border: "1px solid var(--border, #ddd)", borderRadius: 12, boxShadow: "0 8px 28px rgba(0,0,0,.12)" }}>
+          <strong>Notifications</strong>
+          <p>No new notifications.</p>
+          <button type="button" onClick={() => setNotificationsOpen(false)}>Close</button>
+        </div>
+      )}
+
+      {settingsOpen && (
+        <div role="dialog" aria-modal="true" aria-labelledby="settings-title" className="command-palette-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
+          <div className="command-palette">
+            <div className="command-menu-heading"><strong id="settings-title">Workspace Settings</strong></div>
+            <p>Workspace: Alpha Workspace</p>
+            <p>Plan: Free</p>
+            <p>Data is stored locally in this browser and synchronized by the workspace engine.</p>
+            <button type="button" className="primary-button" onClick={() => setSettingsOpen(false)}>Done</button>
+          </div>
+        </div>
+      )}
 
       <main className="main-content">
         <header className="topbar">
@@ -885,7 +919,12 @@ function App({
             <button
               type="button"
               className="icon-button"
-              aria-label="Search"
+              aria-label="Search tasks"
+              title="Focus task search"
+              onClick={() => {
+                searchInputRef.current?.focus();
+                document.querySelector(".board-toolbar")?.scrollIntoView({ behavior: "smooth", block: "center" });
+              }}
             >
               <Search size={19} />
             </button>
@@ -894,6 +933,8 @@ function App({
               type="button"
               className="icon-button"
               aria-label="Notifications"
+              aria-expanded={notificationsOpen}
+              onClick={() => setNotificationsOpen((open) => !open)}
             >
               <Bell size={19} />
             </button>
@@ -1000,6 +1041,7 @@ function App({
               </div>
 
               <input
+                ref={searchInputRef}
                 type="search"
                 className="tw-search"
                 placeholder="Search tasks..."
