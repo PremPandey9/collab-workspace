@@ -1798,3 +1798,104 @@ button {
     display: none;
   }
 }
+
+/* Workspace preferences */
+.settings-option {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 14px;
+  border-top: 1px solid #e8edf3;
+  color: #293449;
+  font-size: 13px;
+}
+.settings-option select {
+  min-width: 110px;
+  padding: 7px 9px;
+  border: 1px solid #d9deea;
+  border-radius: 7px;
+  background: white;
+  color: #172033;
+}
+.settings-option input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: #6258df;
+}
+.settings-option small {
+  grid-column: 1 / -1;
+  color: #929bad;
+  font-size: 11px;
+}
+.settings-note {
+  padding: 0 14px;
+  color: #929bad;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.compact-mode .board-section { padding-top: 22px; padding-bottom: 22px; }
+.compact-mode .task-card { padding: 10px; }
+.compact-mode .task-list { gap: 7px; }
+.compact-mode .kanban-column { min-height: 320px; }
+.compact-mode .board-heading { margin-bottom: 18px; }
+.compact-mode .profile { padding-top: 11px; }
+
+/* Dark appearance preference */
+body[data-theme="dark"] {
+  background: #111827;
+  color: #e5e7eb;
+}
+body[data-theme="dark"] .sidebar,
+body[data-theme="dark"] .topbar,
+body[data-theme="dark"] .task-card,
+body[data-theme="dark"] .command-palette,
+body[data-theme="dark"] .filter-button,
+body[data-theme="dark"] .settings-option select {
+  background: #1f2937;
+  color: #e5e7eb;
+  border-color: #374151;
+}
+body[data-theme="dark"] .main-content,
+body[data-theme="dark"] .board-section,
+body[data-theme="dark"] .workspace {
+  background: #111827;
+  color: #e5e7eb;
+}
+body[data-theme="dark"] .breadcrumb strong,
+body[data-theme="dark"] .task-card h3,
+body[data-theme="dark"] .command-label,
+body[data-theme="dark"] .settings-option {
+  color: #e5e7eb;
+}
+body[data-theme="dark"] .task-card > p,
+body[data-theme="dark"] .subtitle,
+body[data-theme="dark"] .breadcrumb,
+body[data-theme="dark"] .settings-note {
+  color: #9ca3af;
+}
+body[data-theme="dark"] .nav-item { color: #cbd5e1; }
+body[data-theme="dark"] .nav-item.active,
+body[data-theme="dark"] .command-item:hover:not(:disabled),
+body[data-theme="dark"] .command-item.selected:not(:disabled) {
+  background: #312e55;
+  color: #c4bfff;
+}
+body[data-theme="dark"] .board-toolbar,
+body[data-theme="dark"] .profile,
+body[data-theme="dark"] .task-card-footer,
+body[data-theme="dark"] .settings-option {
+  border-color: #374151;
+}
+body[data-theme="dark"] .tw-search,
+body[data-theme="dark"] .command-search input {
+  background: #1f2937;
+  color: #e5e7eb;
+  border-color: #374151;
+}
+body[data-theme="dark"] .saved-views-section,
+body[data-theme="dark"] .saved-view-item {
+  background: #1f2937;
+  color: #e5e7eb;
+  border-color: #374151;
+}
