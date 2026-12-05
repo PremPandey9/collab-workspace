@@ -80,6 +80,10 @@ export type CommandAction =
       changes: Partial<Task>;
     }
   | {
+      type: "DELETE_TASK";
+      taskId: string;
+    }
+  | {
       type: "MOVE_TASK";
       taskId: string;
       status: TaskStatus;
