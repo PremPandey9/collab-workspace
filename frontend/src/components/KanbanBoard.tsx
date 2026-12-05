@@ -124,6 +124,7 @@ function KanbanBoard({
 
   const [announcement, setAnnouncement] = useState("");
   const [openColumnMenu, setOpenColumnMenu] = useState<TaskStatus | null>(null);
+  const [mobileStatus, setMobileStatus] = useState<TaskStatus>("todo");
 
   const tasksByStatus = useMemo(() => {
     const grouped: Record<TaskStatus, Task[]> = {
@@ -447,6 +448,20 @@ function KanbanBoard({
 
   return (
     <div className="kanban-board">
+      <nav className="mobile-status-tabs" aria-label="Task status">
+        {columns.map((column) => (
+          <button
+            key={column.status}
+            type="button"
+            className={`mobile-status-tab${mobileStatus === column.status ? " active" : ""}`}
+            aria-pressed={mobileStatus === column.status}
+            onClick={() => setMobileStatus(column.status)}
+          >
+            <span>{column.title}</span>
+            <span className="mobile-status-count">{tasksByStatus[column.status].length}</span>
+          </button>
+        ))}
+      </nav>
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
@@ -457,7 +472,7 @@ function KanbanBoard({
 
         return (
           <section
-            className={`kanban-column${isColumnDropTarget ? " drop-target" : ""}`}
+            className={`kanban-column${isColumnDropTarget ? " drop-target" : ""}${mobileStatus === column.status ? " mobile-active" : ""}`}
             key={column.status}
             data-status={column.status}
             aria-label={column.title}

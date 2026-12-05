@@ -157,6 +157,8 @@ function App({
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     try { return localStorage.getItem("collabspace-theme") === "dark" ? "dark" : "light"; } catch { return "light"; }
   });
@@ -896,6 +898,19 @@ function App({
         </div>
       )}
 
+      {profileOpen && (
+        <div role="dialog" aria-modal="true" aria-labelledby="profile-title" className="command-palette-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setProfileOpen(false); }}>
+          <div className="command-palette profile-dialog">
+            <div className="command-menu-heading"><strong id="profile-title">Your Profile</strong></div>
+            <div className="profile-detail-avatar">P</div>
+            <h2>Prem Pandey</h2>
+            <p className="profile-detail-role">Team Lead · Alpha Workspace</p>
+            <p className="settings-note">Your current workspace profile.</p>
+            <button type="button" className="primary-button" onClick={() => setProfileOpen(false)}>Done</button>
+          </div>
+        </div>
+      )}
+
       {settingsOpen && (
         <div role="dialog" aria-modal="true" aria-labelledby="settings-title" className="command-palette-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
           <div className="command-palette">
@@ -980,7 +995,33 @@ function App({
               </button>
             )}
 
-            <div className="topbar-avatar">P</div>
+            <div className="profile-menu-anchor">
+              <button
+                type="button"
+                className="topbar-avatar"
+                aria-label="Open profile menu"
+                aria-expanded={profileMenuOpen}
+                onClick={() => setProfileMenuOpen((open) => !open)}
+              >
+                P
+              </button>
+              {profileMenuOpen && (
+                <div className="profile-quick-menu" role="menu">
+                  <div className="profile-quick-heading">
+                    <strong>Prem Pandey</strong>
+                    <small>Team Lead</small>
+                  </div>
+                  <button type="button" role="menuitem" onClick={() => {
+                    setProfileMenuOpen(false);
+                    setProfileOpen(true);
+                  }}>View profile</button>
+                  <button type="button" role="menuitem" onClick={() => {
+                    setProfileMenuOpen(false);
+                    setSettingsOpen(true);
+                  }}>Settings</button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
