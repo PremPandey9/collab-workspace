@@ -1900,7 +1900,11 @@ body[data-theme="dark"] .saved-view-item {
   border-color: #374151;
 }
 
-/* Mobile Kanban: stack every status column for natural page scrolling */
+/* Mobile Kanban: use compact status tabs so users can jump between columns */
+.mobile-status-tabs {
+  display: none;
+}
+
 @media (max-width: 650px) {
   .main-content {
     min-width: 0;
@@ -1913,21 +1917,73 @@ body[data-theme="dark"] .saved-view-item {
     width: 100%;
   }
 
+  .mobile-status-tabs {
+    position: sticky;
+    top: 8px;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    width: 100%;
+    padding: 6px;
+    margin-bottom: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #ffffff;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+  }
+
+  .mobile-status-tab {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 8px 2px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: #64748b;
+    font: inherit;
+    font-size: 10px;
+    font-weight: 650;
+    line-height: 1.2;
+    cursor: pointer;
+  }
+
+  .mobile-status-tab.active {
+    border-color: #c7d2fe;
+    background: #eef2ff;
+    color: #4338ca;
+  }
+
+  .mobile-status-count {
+    font-size: 12px;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+  }
+
   .kanban-board {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
     min-width: 0;
     overflow-x: visible;
-    gap: 22px;
+    gap: 0;
     padding-bottom: 24px;
   }
 
   .kanban-column {
+    display: none;
     width: 100%;
     min-width: 0;
     height: auto;
     min-height: 0;
+  }
+
+  .kanban-column.mobile-active {
+    display: flex;
   }
 
   .task-list {
