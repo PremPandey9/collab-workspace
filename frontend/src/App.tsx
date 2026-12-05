@@ -1,7 +1,14 @@
+
 import FilterBuilder from "./components/FilterBuilder";
-import TaskGrid from "./components/TaskGrid";
+import TaskWorkspaceGrid from "../../src/components/TaskWorkspaceGrid";
 import CommandPalette from "./components/CommandPalette";
-import { useEffect, useRef, useState } from "react";
+import ConflictModal from "../../src/components/ConflictModal";
+import SyncPanel from "../../src/components/SyncPanel";
+import TaskEditorModal, {
+  type AssigneeOption,
+  type TaskEditorSavePayload,
+} from "./components/TaskEditorModal";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutDashboard,
   Table2,
@@ -10,6 +17,10 @@ import {
   Plus,
   Bell,
   ChevronDown,
+  Undo2,
+  Redo2,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 
 import KanbanBoard from "./components/KanbanBoard";
@@ -20,9 +31,65 @@ import type {
   TaskStatus,
   ViewMode,
   FilterAST,
+  SyncStatus,
 } from "../../src/types/workspace";
 
-import { filterTasks } from "./utils/filterTasks";
+import { useWorkspace, useWorkspaceStore } from "../../src/store/context";
+import type { TaskChanges } from "../../src/store/commands";
+import { filterTasks } from "../../src/filters/evaluateFilter";
+import { MockRemoteServer } from "../../src/sync/mockRemote";
+import {
+  SyncManager,
+  type SyncConflict,
+  type SyncOutcome,
+} from "../../src/sync/syncManager";
+
+const WORKSPACE_ASSIGNEES: readonly AssigneeOption[] = [
+  { id: "u-1", name: "Prem Pandey" },
+  { id: "u-2", name: "Abhijithu K R" },
+  { id: "u-3", name: "Ananya Menon" },
+  { id: "u-4", name: "Rahul Nair" },
+  { id: "u-5", name: "Sneha Iyer" },
+];
+
+const ASSIGNEE_NAMES = new Map<string, string>(
+  WORKSPACE_ASSIGNEES.map((person) => [person.id, person.name]),
+);
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+
+  const tag = target.tagName;
+
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+    return true;
+  }
+
+  if (target.isContentEditable) return true;
+
+  const contentEditableHost = target.closest<HTMLElement>("[contenteditable]");
+
+  if (contentEditableHost) {
+    const value = contentEditableHost.getAttribute("contenteditable");
+
+    if (value !== null && value.toLowerCase() !== "false") {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+type TaskEditorState =
+  | { mode: "create"; initialStatus: TaskStatus }
+  | { mode: "edit"; taskId: string };
+
+const STATUS_ORDER: readonly TaskStatus[] = [
+  "todo",
+  "in-progress",
+  "review",
+  "done",
+];
 
 function isFilterAST(value: unknown): value is FilterAST {
   if (!value || typeof value !== "object") return false;
@@ -32,10 +99,10 @@ function isFilterAST(value: unknown): value is FilterAST {
   if (node.type === "condition") {
     return (
       ["title", "status", "priority", "assigneeId", "dueDate"].includes(
-        String(node.field)
+        String(node.field),
       ) &&
       ["equals", "not-equals", "contains", "less-than", "greater-than"].includes(
-        String(node.operator)
+        String(node.operator),
       ) &&
       typeof node.value === "string"
     );
@@ -50,85 +117,329 @@ function isFilterAST(value: unknown): value is FilterAST {
   }
 
   return false;
-  }
-    interface SavedView {
-    id: string;
-    name: string;
-    viewMode: ViewMode;
-    filter: FilterAST | null;
-    createdAt: string;
-  }
-  const initialTasks: Task[] = [
-  {
-    id: "1",
-    title: "Design workspace dashboard",
-    description: "Create the initial dashboard layout",
-    status: "todo",
-    priority: "high",
-    assigneeId: null,
-    dueDate: null,
-    tags: ["Design", "UI"],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: "2",
-    title: "Build Kanban components",
-    description: "Create reusable board components",
-    status: "todo",
-    priority: "medium",
-    assigneeId: null,
-    dueDate: null,
-    tags: ["React"],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: "3",
-    title: "Implement task management",
-    description: "Add task creation and editing",
-    status: "in-progress",
-    priority: "urgent",
-    assigneeId: null,
-    dueDate: null,
-    tags: ["Development"],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: "4",
-    title: "Review application design",
-    description: "Review the workspace UI",
-    status: "review",
-    priority: "low",
-    assigneeId: null,
-    dueDate: null,
-    tags: ["Review"],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: "5",
-    title: "Prepare project documentation",
-    description: "Document the application architecture",
-    status: "done",
-    priority: "medium",
-    assigneeId: null,
-    dueDate: null,
-    tags: ["Documentation"],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
+}
 
-function App() {
+interface SavedView {
+  id: string;
+  name: string;
+  viewMode: ViewMode;
+  filter: FilterAST | null;
+  createdAt: string;
+}
+
+const DEFAULT_SYNC_RETRY_BASE_MS = 1_000;
+const DEFAULT_MAX_SYNC_RETRIES = 3;
+
+const SYNC_STATUS_LABELS: Record<SyncStatus, string> = {
+  idle: "Idle",
+  pending: "Pending sync",
+  synced: "Synced",
+  failed: "Sync failed",
+  conflict: "Conflict",
+};
+
+export interface AppProps {
+  remote?: MockRemoteServer;
+  manager?: SyncManager;
+  retryBaseDelayMs?: number;
+  maxSyncRetries?: number;
+}
+
+function App({
+  remote: propRemote,
+  manager: propManager,
+  retryBaseDelayMs = DEFAULT_SYNC_RETRY_BASE_MS,
+  maxSyncRetries = DEFAULT_MAX_SYNC_RETRIES,
+}: AppProps = {}) {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [editorState, setEditorState] = useState<TaskEditorState | null>(null);
+
+  const [online, setOnline] = useState(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
+
+  const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
+  const [retryNotice, setRetryNotice] = useState<string | null>(null);
+
   const skipNextUrlUpdate = useRef(false);
+
+  const store = useWorkspaceStore();
+  const state = useWorkspace();
+
+  const viewMode = state.view;
+  const activeFilter = state.filters;
+
+  // Create fallback sync dependencies only when they are not provided.
+  const [fallbackSync] = useState(() => {
+    if (propRemote && propManager) return null;
+
+    const remoteInstance =
+      propRemote ?? new MockRemoteServer({ latencyMs: 0, failureRate: 0 });
+
+    const managerInstance =
+      propManager ?? new SyncManager(store, remoteInstance);
+
+    return {
+      remote: remoteInstance,
+      manager: managerInstance,
+    };
+  });
+
+  const remote = propRemote ?? fallbackSync!.remote;
+  const manager = propManager ?? fallbackSync!.manager;
+
+  const initializedFallbackRef = useRef(false);
+  const syncInFlightRef = useRef(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryAttemptRef = useRef(0);
+  const wasOfflineRef = useRef(!online);
+  const isMountedRef = useRef(true);
+
+  const runSyncRef = useRef<() => Promise<void>>(async () => undefined);
+
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
+  // Keep component lifecycle and retry timers safe.
+  useEffect(() => {
+    isMountedRef.current = true;
+
+    return () => {
+      isMountedRef.current = false;
+      clearRetryTimer();
+    };
+  }, [clearRetryTimer]);
+
+  // Initialize fallback remote data and start tracking workspace changes.
+  useEffect(() => {
+    if (!propManager && !initializedFallbackRef.current) {
+      initializedFallbackRef.current = true;
+
+      const currentTasks = store.getTasks();
+
+      remote.seed(currentTasks);
+      manager.markBaseline(currentTasks);
+    }
+
+    manager.trackChanges();
+
+    return () => {
+      manager.dispose();
+    };
+  }, [propManager, remote, manager, store]);
+
+  // Listen for actual browser connectivity changes.
+  useEffect(() => {
+    const goOnline = () => {
+      setOnline(true);
+    };
+
+    const goOffline = () => {
+      clearRetryTimer();
+      setRetryNotice(null);
+      setOnline(false);
+    };
+
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+    };
+  }, [clearRetryTimer]);
+
+  const handleSyncOutcome = useCallback(
+    (outcome: SyncOutcome) => {
+      if (!isMountedRef.current) return;
+
+      clearRetryTimer();
+
+      if (outcome.status === "conflict") {
+        retryAttemptRef.current = 0;
+        setRetryNotice(null);
+        setConflicts(outcome.conflicts);
+        return;
+      }
+
+      setConflicts([]);
+
+      if (outcome.status === "failed") {
+        if (online && retryAttemptRef.current < maxSyncRetries) {
+          const attempt = retryAttemptRef.current + 1;
+
+          const delayMs =
+            retryBaseDelayMs * 2 ** retryAttemptRef.current;
+
+          retryAttemptRef.current = attempt;
+
+          const delayLabel =
+            delayMs >= 1000
+              ? `${Math.round(delayMs / 1000)}s`
+              : `${delayMs}ms`;
+
+          setRetryNotice(
+            `Auto-retry ${attempt}/${maxSyncRetries} scheduled in ${delayLabel}.`,
+          );
+
+          retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
+            void runSyncRef.current();
+          }, delayMs);
+        } else if (retryAttemptRef.current >= maxSyncRetries) {
+          setRetryNotice(
+            `Automatic retries exhausted (${maxSyncRetries}/${maxSyncRetries}). Use Retry sync or Rollback pending.`,
+          );
+        } else {
+          setRetryNotice(null);
+        }
+
+        return;
+      }
+
+      retryAttemptRef.current = 0;
+      setRetryNotice(null);
+    },
+    [clearRetryTimer, maxSyncRetries, online, retryBaseDelayMs],
+  );
+
+  const runSync = useCallback(async () => {
+    if (!online || syncInFlightRef.current) return;
+
+    syncInFlightRef.current = true;
+
+    try {
+      const outcome = await manager.sync();
+      handleSyncOutcome(outcome);
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, [handleSyncOutcome, manager, online]);
+
+  useEffect(() => {
+    runSyncRef.current = runSync;
+  }, [runSync]);
+
+  // Retry pending changes when connectivity returns.
+  useEffect(() => {
+    if (!online) {
+      wasOfflineRef.current = true;
+      clearRetryTimer();
+      return;
+    }
+
+    if (wasOfflineRef.current) {
+      wasOfflineRef.current = false;
+
+      const syncState = store.getState().sync;
+
+      if (
+        syncState.pendingTaskIds.length > 0 ||
+        syncState.status === "failed"
+      ) {
+        retryAttemptRef.current = 0;
+        void runSync();
+      }
+    }
+  }, [online, clearRetryTimer, runSync, store]);
+
+  const handleToggleOnline = useCallback(() => {
+    setOnline((current) => {
+      if (current) {
+        clearRetryTimer();
+        setRetryNotice(null);
+        return false;
+      }
+
+      return true;
+    });
+  }, [clearRetryTimer]);
+
+  const handleRollback = useCallback(() => {
+    if (!manager.rollback()) return;
+
+    handleSyncOutcome({ status: "idle" });
+  }, [handleSyncOutcome, manager]);
+
+  const handleResolveConflict = useCallback(
+    (taskId: string, choice: "local" | "remote") => {
+      const remaining = manager.resolveConflict(taskId, choice);
+      setConflicts(remaining);
+    },
+    [manager],
+  );
+
+  const resolveAssignee = useCallback(
+    (assigneeId: string) =>
+      ASSIGNEE_NAMES.get(assigneeId) ?? assigneeId,
+    [],
+  );
+
+  // Build tasks in their defined status order and preserve any orphaned tasks.
+  const tasks = useMemo(() => {
+    const ordered: Task[] = [];
+    const seen = new Set<string>();
+
+    for (const status of STATUS_ORDER) {
+      for (const id of state.orderByStatus[status]) {
+        const task = state.tasksById[id];
+
+        if (task && !seen.has(id)) {
+          seen.add(id);
+          ordered.push(task);
+        }
+      }
+    }
+
+    for (const task of Object.values(state.tasksById)) {
+      if (!seen.has(task.id)) {
+        ordered.push(task);
+      }
+    }
+
+    return ordered;
+  }, [state.tasksById, state.orderByStatus]);
+
+  // Global keyboard shortcuts.
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      const hasModifier = event.ctrlKey || event.metaKey;
+
+      if (!hasModifier || event.altKey) return;
+
+      const key = event.key.toLowerCase();
+
+      if (key === "k") {
         event.preventDefault();
         setIsCommandPaletteOpen((open) => !open);
+        return;
+      }
+
+      if (
+        isEditableEventTarget(event.target) ||
+        (event.target instanceof HTMLElement &&
+          event.target.closest("[role='dialog']"))
+      ) {
+        return;
+      }
+
+      if (key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        store.undo();
+        return;
+      }
+
+      if (
+        (key === "z" && event.shiftKey) ||
+        (key === "y" && !event.shiftKey)
+      ) {
+        event.preventDefault();
+        store.redo();
       }
     }
 
@@ -137,8 +448,9 @@ function App() {
     return () => {
       window.removeEventListener("keydown", handleGlobalKeyDown);
     };
-  }, []);
-  const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  }, [store]);
+
+  // Load saved views safely from local storage.
   const [savedViews, setSavedViews] = useState<SavedView[]>(() => {
     try {
       const storedViews = localStorage.getItem("collabspace-saved-views");
@@ -157,37 +469,46 @@ function App() {
           typeof item.name === "string" &&
           (item.viewMode === "kanban" || item.viewMode === "grid") &&
           (item.filter === null || isFilterAST(item.filter)) &&
-          typeof item.createdAt === "string"
+          typeof item.createdAt === "string",
       );
     } catch {
       return [];
     }
   });
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get("view") === "grid" ? "grid" : "kanban";
-  });
 
   useEffect(() => {
     localStorage.setItem(
       "collabspace-saved-views",
-      JSON.stringify(savedViews)
+      JSON.stringify(savedViews),
     );
   }, [savedViews]);
 
-  const [activeFilter, setActiveFilter] = useState<FilterAST | null>(() => {
+  // Restore view and filter state from the URL.
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+
     const savedFilter = params.get("filter");
 
-    if (!savedFilter) return null;
+    const initialView: ViewMode =
+      params.get("view") === "grid" ? "grid" : "kanban";
 
-    try {
-      const parsed: unknown = JSON.parse(savedFilter);
-      return isFilterAST(parsed) ? parsed : null;
-    } catch {
-      return null;
+    let initialFilter: FilterAST | null = null;
+
+    if (savedFilter) {
+      try {
+        const parsed: unknown = JSON.parse(savedFilter);
+
+        if (isFilterAST(parsed)) initialFilter = parsed;
+      } catch {
+        initialFilter = null;
+      }
     }
-  });
+
+    skipNextUrlUpdate.current = true;
+
+    store.setView(initialView);
+    store.setFilters(initialFilter);
+  }, [store]);
 
   function saveCurrentView(name: string) {
     const newView: SavedView = {
@@ -210,17 +531,30 @@ function App() {
   }
 
   function handleLoadView(savedView: SavedView) {
-    setViewMode(savedView.viewMode);
-    setActiveFilter(savedView.filter);
+    store.setView(savedView.viewMode);
+    store.setFilters(savedView.filter);
   }
 
   function handleDeleteView(id: string) {
     setSavedViews((previousViews) =>
-      previousViews.filter((view) => view.id !== id)
+      previousViews.filter((view) => view.id !== id),
     );
   }
 
-  const filteredTasks = filterTasks(tasks, activeFilter);
+  const filteredTasks = useMemo(() => {
+    const filtered = filterTasks(tasks, activeFilter);
+    const query = searchQuery.trim().toLowerCase();
+
+    if (!query) return filtered;
+
+    return filtered.filter((task) =>
+      `${task.title} ${task.description ?? ""}`
+        .toLowerCase()
+        .includes(query),
+    );
+  }, [tasks, activeFilter, searchQuery]);
+
+  // Keep the URL synchronized with the current view and filter.
   useEffect(() => {
     if (skipNextUrlUpdate.current) {
       skipNextUrlUpdate.current = false;
@@ -240,6 +574,7 @@ function App() {
     window.history.pushState(null, "", newUrl);
   }, [viewMode, activeFilter]);
 
+  // Handle browser back/forward navigation.
   useEffect(() => {
     function handlePopState() {
       const params = new URLSearchParams(window.location.search);
@@ -249,18 +584,19 @@ function App() {
 
       skipNextUrlUpdate.current = true;
 
-      setViewMode(savedView === "grid" ? "grid" : "kanban");
+      store.setView(savedView === "grid" ? "grid" : "kanban");
 
       if (!savedFilter) {
-        setActiveFilter(null);
+        store.setFilters(null);
         return;
       }
 
       try {
         const parsed: unknown = JSON.parse(savedFilter);
-        setActiveFilter(isFilterAST(parsed) ? parsed : null);
+
+        store.setFilters(isFilterAST(parsed) ? parsed : null);
       } catch {
-        setActiveFilter(null);
+        store.setFilters(null);
       }
     }
 
@@ -269,46 +605,201 @@ function App() {
     return () => {
       window.removeEventListener("popstate", handlePopState);
     };
-  }, []);
-  function handleMoveTask(taskId: string, newStatus: TaskStatus) {
-    setTasks((currentTasks) =>
-      currentTasks.map((task) =>
-        task.id === taskId
-          ? {
-              ...task,
-              status: newStatus,
-              updatedAt: new Date().toISOString(),
-            }
-          : task
-      )
-    );
+  }, [store]);
+
+  // Move tasks while preserving their position within a Kanban column.
+  function handleMoveTask(
+    taskId: string,
+    newStatus: TaskStatus,
+    targetIndex?: number,
+  ) {
+    const task = store.getTask(taskId);
+
+    if (!task) return;
+
+    const currentState = store.getState();
+    const targetOrder = currentState.orderByStatus[newStatus];
+
+    const fromIndex = currentState.orderByStatus[task.status].indexOf(taskId);
+
+    if (fromIndex === -1) return;
+
+    let position: number;
+
+    if (targetIndex === undefined) {
+      position =
+        task.status === newStatus
+          ? Math.max(0, targetOrder.length - 1)
+          : targetOrder.length;
+    } else {
+      const visibleInColumn = filteredTasks.filter(
+        (item) => item.status === newStatus,
+      );
+
+      const clampedVisibleIndex = Math.max(
+        0,
+        Math.min(targetIndex, visibleInColumn.length),
+      );
+
+      if (task.status === newStatus) {
+        const visibleSourceIndex = visibleInColumn.findIndex(
+          (item) => item.id === taskId,
+        );
+
+        if (
+          visibleSourceIndex !== -1 &&
+          (clampedVisibleIndex === visibleSourceIndex ||
+            clampedVisibleIndex === visibleSourceIndex + 1)
+        ) {
+          return;
+        }
+      }
+
+      let rawTargetIndex: number;
+
+      if (visibleInColumn.length === 0) {
+        rawTargetIndex = targetOrder.length;
+      } else if (clampedVisibleIndex >= visibleInColumn.length) {
+        const lastVisible = visibleInColumn[visibleInColumn.length - 1];
+
+        const lastVisibleIndex = targetOrder.indexOf(lastVisible.id);
+
+        rawTargetIndex =
+          lastVisibleIndex === -1
+            ? targetOrder.length
+            : lastVisibleIndex + 1;
+      } else {
+        const anchorTask = visibleInColumn[clampedVisibleIndex];
+
+        const anchorIndex = targetOrder.indexOf(anchorTask.id);
+
+        rawTargetIndex =
+          anchorIndex === -1 ? targetOrder.length : anchorIndex;
+      }
+
+      if (task.status === newStatus) {
+        if (
+          rawTargetIndex === fromIndex ||
+          rawTargetIndex === fromIndex + 1
+        ) {
+          return;
+        }
+
+        position =
+          rawTargetIndex > fromIndex
+            ? rawTargetIndex - 1
+            : rawTargetIndex;
+      } else {
+        position = rawTargetIndex;
+      }
+    }
+
+    if (task.status === newStatus && position === fromIndex) {
+      return;
+    }
+
+    store.moveTask(taskId, newStatus, position);
   }
 
   function handleCreateTask() {
-    const title = window.prompt("Enter the new task title:");
+    setEditorState({ mode: "create", initialStatus: "todo" });
+  }
 
-    if (!title || !title.trim()) return;
+  function handleCreateTaskInColumn(status: TaskStatus) {
+    setEditorState({ mode: "create", initialStatus: status });
+  }
 
-    const now = new Date().toISOString();
+  function handleEditTask(task: Task) {
+    setEditorState({ mode: "edit", taskId: task.id });
+  }
 
-    const newTask: Task = {
-      id: crypto.randomUUID(),
-      title: title.trim(),
-      description: "",
-      status: "todo",
-      priority: "medium",
-      assigneeId: null,
-      dueDate: null,
-      tags: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-    setTasks((currentTasks) => [...currentTasks, newTask]);
+  function handleSaveTask(
+    payload: TaskEditorSavePayload,
+    existingTask: Task | null,
+  ) {
+    if (!existingTask) {
+      store.createTask({
+        title: payload.title,
+        description: payload.description,
+        status: payload.status,
+        priority: payload.priority,
+        assigneeId: payload.assigneeId,
+        dueDate: payload.dueDate,
+      });
+
+      return;
     }
 
-    function handleSetView(view: ViewMode) {
-      setViewMode(view);
+    const changes: TaskChanges = {};
+
+    if (payload.title !== existingTask.title) {
+      changes.title = payload.title;
     }
+
+    if (payload.description !== existingTask.description) {
+      changes.description = payload.description;
+    }
+
+    if (payload.status !== existingTask.status) {
+      changes.status = payload.status;
+    }
+
+    if (payload.priority !== existingTask.priority) {
+      changes.priority = payload.priority;
+    }
+
+    if (payload.assigneeId !== existingTask.assigneeId) {
+      changes.assigneeId = payload.assigneeId;
+    }
+
+    if (payload.dueDate !== existingTask.dueDate) {
+      changes.dueDate = payload.dueDate;
+    }
+
+    if (Object.keys(changes).length > 0) {
+      store.updateTask(existingTask.id, changes);
+    }
+  }
+
+  function handleDeleteTask(taskId: string) {
+    store.deleteTask(taskId);
+  }
+
+  const editingTask =
+    editorState?.mode === "edit"
+      ? (state.tasksById[editorState.taskId] ?? null)
+      : null;
+
+  const isEditorOpen =
+    editorState !== null &&
+    (editorState.mode === "create" || editingTask !== null);
+
+  function handleSetView(view: ViewMode) {
+    store.setView(view);
+  }
+
+  function handleUndo() {
+    store.undo();
+  }
+
+  function handleRedo() {
+    store.redo();
+  }
+
+  const canUndo = store.canUndo;
+  const canRedo = store.canRedo;
+
+  const historyLabels = store.getHistoryLabels();
+
+  const nextUndoLabel = historyLabels[historyLabels.length - 1];
+
+  const undoTooltip = nextUndoLabel
+    ? `Undo: ${nextUndoLabel} (Ctrl+Z)`
+    : "Nothing to undo (Ctrl+Z)";
+
+  const redoTooltip = canRedo
+    ? `Redo (${store.redoSize} available) (Ctrl+Shift+Z)`
+    : "Nothing to redo (Ctrl+Shift+Z)";
 
   return (
     <div className="workspace">
@@ -320,10 +811,12 @@ function App() {
 
         <div className="workspace-switcher">
           <div className="workspace-avatar">A</div>
+
           <div>
             <strong>Alpha Workspace</strong>
             <small>Free Plan</small>
           </div>
+
           <ChevronDown size={16} />
         </div>
 
@@ -349,6 +842,7 @@ function App() {
 
           <div className="profile">
             <div className="profile-avatar">P</div>
+
             <div>
               <strong>Prem Pandey</strong>
               <small>Team Lead</small>
@@ -364,11 +858,43 @@ function App() {
           </div>
 
           <div className="topbar-actions">
-            <button className="icon-button" aria-label="Search">
+            <div
+              className="topbar-status-group"
+              aria-label="Workspace connectivity and sync status"
+            >
+              <span
+                className={`connectivity-pill ${
+                  online ? "is-online" : "is-offline"
+                }`}
+              >
+                {online ? <Wifi size={14} /> : <WifiOff size={14} />}
+                <span>{online ? "Online" : "Offline"}</span>
+              </span>
+
+              <span
+                className={`sync-pill sync-pill-${state.sync.status}`}
+                data-testid="topbar-sync-status"
+              >
+                {SYNC_STATUS_LABELS[state.sync.status]}
+                {state.sync.pendingTaskIds.length > 0
+                  ? ` (${state.sync.pendingTaskIds.length})`
+                  : ""}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Search"
+            >
               <Search size={19} />
             </button>
 
-            <button className="icon-button" aria-label="Notifications">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Notifications"
+            >
               <Bell size={19} />
             </button>
 
@@ -376,13 +902,11 @@ function App() {
           </div>
         </header>
 
-
         <section
           className="board-section"
           id="board"
           data-view={viewMode}
         >
-        
           <div className="board-heading">
             <div>
               <p className="eyebrow">PROJECT MANAGEMENT</p>
@@ -392,15 +916,45 @@ function App() {
               </p>
             </div>
 
-            <button className="primary-button">
+            <button
+              className="primary-button"
+              type="button"
+              onClick={handleCreateTask}
+            >
               <Plus size={18} />
               Add Task
             </button>
           </div>
 
+          {!online && (
+            <p className="workspace-offline-banner" role="status">
+              Offline mode active. Changes are saved locally to IndexedDB and
+              queued until you are back online.
+            </p>
+          )}
+
+          <div className="workspace-sync-container">
+            <SyncPanel
+              store={store}
+              manager={manager}
+              remote={remote}
+              online={online}
+              onToggleOnline={handleToggleOnline}
+              onSync={runSync}
+              onRollback={handleRollback}
+            />
+
+            {online && retryNotice !== null && (
+              <p className="sync-retry-notice" aria-live="polite">
+                {retryNotice}
+              </p>
+            )}
+          </div>
+
           <div className="board-toolbar">
             <div className="board-tabs">
               <button
+                type="button"
                 className={`tab ${viewMode === "kanban" ? "active" : ""}`}
                 onClick={() => handleSetView("kanban")}
               >
@@ -408,21 +962,64 @@ function App() {
               </button>
 
               <button
+                type="button"
                 className={`tab ${viewMode === "grid" ? "active" : ""}`}
                 onClick={() => handleSetView("grid")}
               >
                 Table View
               </button>
             </div>
-            <button className="filter-button">
-              <Search size={16} />
-              Search tasks
-            </button>
-            <button className="filter-button" onClick={handleSaveView}>
-              Save Current View
-            </button>
+
+            <div className="board-toolbar-actions">
+              <div
+                className="history-controls"
+                role="group"
+                aria-label="History controls"
+              >
+                <button
+                  type="button"
+                  className="filter-button history-button"
+                  disabled={!canUndo}
+                  title={undoTooltip}
+                  onClick={handleUndo}
+                >
+                  <Undo2 size={15} />
+                  <span>Undo</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="filter-button history-button"
+                  disabled={!canRedo}
+                  title={redoTooltip}
+                  onClick={handleRedo}
+                >
+                  <Redo2 size={15} />
+                  <span>Redo</span>
+                </button>
+              </div>
+
+              <input
+                type="search"
+                className="tw-search"
+                placeholder="Search tasks..."
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                aria-label="Search tasks"
+              />
+
+              <button
+                type="button"
+                className="filter-button"
+                onClick={handleSaveView}
+              >
+                Save Current View
+              </button>
+            </div>
           </div>
-          <FilterBuilder onApply={setActiveFilter} />
+
+          <FilterBuilder onApply={(filter) => store.setFilters(filter)} />
+
           <div className="saved-views-section">
             <h3>Saved Views</h3>
 
@@ -435,15 +1032,23 @@ function App() {
                     <div>
                       <strong>{savedView.name}</strong>
                       <small>
-                        {savedView.viewMode === "kanban" ? "Board View" : "Table View"}
+                        {savedView.viewMode === "kanban"
+                          ? "Board View"
+                          : "Table View"}
                       </small>
                     </div>
 
-                    <button onClick={() => handleLoadView(savedView)}>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadView(savedView)}
+                    >
                       Load
                     </button>
 
-                    <button onClick={() => handleDeleteView(savedView.id)}>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteView(savedView.id)}
+                    >
                       Delete
                     </button>
                   </div>
@@ -451,25 +1056,62 @@ function App() {
               </div>
             )}
           </div>
+
           {viewMode === "kanban" ? (
             <KanbanBoard
               tasks={filteredTasks}
               onMoveTask={handleMoveTask}
+              onCreateTask={handleCreateTaskInColumn}
+              onEditTask={handleEditTask}
+              resolveAssignee={resolveAssignee}
             />
           ) : (
-            <TaskGrid tasks={filteredTasks} />
+            <div className="task-grid-container" id="grid">
+              <TaskWorkspaceGrid
+                store={store}
+                filter={activeFilter}
+                searchQuery={searchQuery}
+                resolveAssignee={resolveAssignee}
+                onRowClick={handleEditTask}
+                height={560}
+              />
+            </div>
           )}
         </section>
-        </main>
+      </main>
 
-          {isCommandPaletteOpen && (
-          <CommandPalette
-            onClose={() => setIsCommandPaletteOpen(false)}
-            onCreateTask={handleCreateTask}
-            onSetView={handleSetView}
-          />
-        )}
+      <div className="workspace-sync-container">
+        <ConflictModal
+          conflicts={conflicts}
+          resolveAssignee={resolveAssignee}
+          onResolve={handleResolveConflict}
+        />
       </div>
+
+      <TaskEditorModal
+        isOpen={isEditorOpen}
+        task={editingTask}
+        initialStatus={
+          editorState?.mode === "create" ? editorState.initialStatus : "todo"
+        }
+        assignees={WORKSPACE_ASSIGNEES}
+        onClose={() => setEditorState(null)}
+        onSave={handleSaveTask}
+        onDelete={handleDeleteTask}
+      />
+
+      {isCommandPaletteOpen && (
+        <CommandPalette
+          onClose={() => setIsCommandPaletteOpen(false)}
+          onCreateTask={handleCreateTask}
+          onSetView={handleSetView}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          canUndo={canUndo}
+          canRedo={canRedo}
+        />
+      )}
+    </div>
   );
 }
 
